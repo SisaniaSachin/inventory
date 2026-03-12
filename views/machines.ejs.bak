@@ -1,0 +1,28 @@
+<table class="table table-bordered table-hover">
+  <thead class="table-dark">
+    <tr>
+      <th>Software</th>
+      <th>Installed</th>
+      <th>Latest</th>
+      <th>Status</th>
+    </tr>
+  </thead>
+  <tbody>
+  <% software.forEach(s => { %>
+    <tr class="<%= s.status === 'outdated' ? 'table-warning' : '' %>">
+      <td><%= s.name %></td>
+      <td><%= s.version %></td>
+      <td><%= s.latest_version || '-' %></td>
+      <td>
+        <% if (s.status === 'outdated') { %>
+          <span class="badge bg-danger">Outdated</span>
+        <% } else if (s.status === 'latest') { %>
+          <span class="badge bg-success">Latest</span>
+        <% } else { %>
+          <span class="badge bg-secondary">Unknown</span>
+        <% } %>
+      </td>
+    </tr>
+  <% }) %>
+  </tbody>
+</table>

@@ -1,0 +1,381 @@
+<!-- software_groups.ejs -->
+<%- include('partials/header') %>
+
+<div class="container-fluid mt-4 pb-5 px-4">
+
+  <!-- Header -->
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+      <h3 class="text-white mb-0">
+        <i class="bi bi-diagram-3-fill text-info me-2"></i>Software Canonical Names
+      </h3>
+      <small class="text-muted">Map variant software names to a single canonical identity for accurate version tracking</small>
+    </div>
+    <a href="/admin" class="node-btn px-4" style="width:auto;">
+      <i class="bi bi-arrow-left"></i> BACK TO ADMIN
+    </a>
+  </div>
+
+  <!-- Stats Bar -->
+  <div class="stats-bar mb-4">
+    <div class="stat-pill">
+      <span class="stat-label">TOTAL UNIQUE NAMES</span>
+      <span class="stat-value" id="stat-total"><%= allNames.length %></span>
+    </div>
+    <div class="stat-pill">
+      <span class="stat-label">MAPPED</span>
+      <span class="stat-value text-success" id="stat-mapped"><%= mappedCount %></span>
+    </div>
+    <div class="stat-pill">
+      <span class="stat-label">UNMAPPED</span>
+      <span class="stat-value text-warning" id="stat-unmapped"><%= allNames.length - mappedCount %></span>
+    </div>
+    <div class="stat-pill">
+      <span class="stat-label">CANONICAL GROUPS</span>
+      <span class="stat-value text-info"><%= canonicalGroups.length %></span>
+    </div>
+  </div>
+
+  <div class="row g-4">
+
+    <!-- LEFT: Existing Groups -->
+    <div class="col-lg-6">
+      <div class="panel-card h-100">
+        <div class="panel-header">
+          <i class="bi bi-collection-fill text-info me-2"></i>
+          CANONICAL GROUPS
+          <span class="ms-auto badge-count"><%= canonicalGroups.length %></span>
+        </div>
+        <div class="panel-body">
+          <% if (canonicalGroups.length === 0) { %>
+            <div class="empty-state">
+              <i class="bi bi-inbox text-muted" style="font-size:2.5rem"></i>
+              <p class="text-muted mt-2">No groups defined yet.<br>Create one using the form on the right.</p>
+            </div>
+          <% } else { %>
+            <% canonicalGroups.forEach(group => { %>
+              <div class="group-card mb-3">
+                <div class="group-header d-flex justify-content-between align-items-center">
+                  <span class="canonical-label">
+                    <i class="bi bi-bookmark-star-fill text-info me-1"></i>
+                    <%= group.canonical_name %>
+                  </span>
+                  <div class="d-flex gap-2 align-items-center">
+                    <span class="member-count"><%= group.members.length %> variant<%= group.members.length !== 1 ? 's' : '' %></span>
+                    <form method="POST" action="/admin/software-groups/delete-canonical" class="d-inline"
+                          onsubmit="return confirm('Delete entire group: <%= group.canonical_name %>?')">
+                      <input type="hidden" name="canonical_name" value="<%= group.canonical_name %>">
+                      <button type="submit" class="btn-icon-danger" title="Delete group">
+                        <i class="bi bi-trash3"></i>
+                      </button>
+                    </form>
+                  </div>
+                </div>
+                <div class="member-list mt-2">
+                  <% group.members.forEach(member => { %>
+                    <div class="member-tag">
+                      <span><%= member %></span>
+                      <form method="POST" action="/admin/software-groups/remove-member" class="d-inline">
+                        <input type="hidden" name="member_name" value="<%= member %>">
+                        <button type="submit" class="member-remove" title="Remove mapping">
+                          <i class="bi bi-x"></i>
+                        </button>
+                      </form>
+                    </div>
+                  <% }) %>
+                </div>
+                <!-- Add more members to existing group -->
+                <form method="POST" action="/admin/software-groups/add" class="add-to-group-form mt-2">
+                  <input type="hidden" name="canonical_name" value="<%= group.canonical_name %>">
+                  <select name="member_name" class="form-select form-select-sm sg-select" required>
+                    <option value="">+ Add variant to this group...</option>
+                    <% unmappedNames.forEach(name => { %>
+                      <option value="<%= name %>"><%= name %></option>
+                    <% }) %>
+                  </select>
+                  <button type="submit" class="btn-add-sm mt-1">
+                    <i class="bi bi-plus-circle me-1"></i>ADD
+                  </button>
+                </form>
+              </div>
+            <% }) %>
+          <% } %>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Create New Group + Unmapped Names -->
+    <div class="col-lg-6">
+
+      <!-- Create New Group -->
+      <div class="panel-card mb-4">
+        <div class="panel-header">
+          <i class="bi bi-plus-square-fill text-success me-2"></i>
+          CREATE NEW GROUP
+        </div>
+        <div class="panel-body">
+          <form method="POST" action="/admin/software-groups/add">
+            <div class="mb-3">
+              <label class="sg-label">CANONICAL NAME <small class="text-muted">(the "true" name)</small></label>
+              <input type="text" name="canonical_name" class="sg-input" placeholder="e.g. 7-Zip" required>
+            </div>
+            <div class="mb-3">
+              <label class="sg-label">MEMBER VARIANT</label>
+              <select name="member_name" class="sg-select" required>
+                <option value="">Select a software name to map...</option>
+                <% unmappedNames.forEach(name => { %>
+                  <option value="<%= name %>"><%= name %></option>
+                <% }) %>
+              </select>
+            </div>
+            <button type="submit" class="btn-create w-100">
+              <i class="bi bi-diagram-3 me-2"></i>CREATE GROUP & MAP VARIANT
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Unmapped Software Names -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <i class="bi bi-question-circle-fill text-warning me-2"></i>
+          UNMAPPED NAMES
+          <span class="ms-auto badge-count badge-warn"><%= unmappedNames.length %></span>
+        </div>
+        <div class="panel-body">
+          <% if (unmappedNames.length === 0) { %>
+            <div class="empty-state">
+              <i class="bi bi-check2-all text-success" style="font-size:2rem"></i>
+              <p class="text-muted mt-2">All software names are mapped!</p>
+            </div>
+          <% } else { %>
+            <div class="search-box mb-3">
+              <i class="bi bi-search text-muted me-2"></i>
+              <input type="text" id="searchUnmapped" placeholder="Search unmapped names..." class="sg-search-input">
+            </div>
+            <div class="unmapped-list" id="unmappedList">
+              <% unmappedNames.forEach(name => { %>
+                <div class="unmapped-item" data-name="<%= name.toLowerCase() %>">
+                  <span class="unmapped-name"><%= name %></span>
+                  <button class="btn-quick-map"
+                          onclick="quickMap('<%= name.replace(/'/g, "\\'") %>')"
+                          title="Quick map this name">
+                    <i class="bi bi-link-45deg me-1"></i>Map
+                  </button>
+                </div>
+              <% }) %>
+            </div>
+          <% } %>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Quick Map Modal -->
+<div class="sg-modal-overlay" id="quickMapModal" style="display:none">
+  <div class="sg-modal">
+    <div class="sg-modal-header">
+      <span><i class="bi bi-link-45deg me-2"></i>Quick Map Variant</span>
+      <button onclick="closeModal()" class="modal-close"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="sg-modal-body">
+      <p class="text-muted mb-3">Mapping: <strong class="text-info" id="modalMemberName"></strong></p>
+      <form method="POST" action="/admin/software-groups/add" id="quickMapForm">
+        <input type="hidden" name="member_name" id="modalMemberInput">
+        <label class="sg-label">MAP TO CANONICAL NAME</label>
+        <select name="canonical_name" class="sg-select mb-3" id="modalCanonicalSelect" required>
+          <option value="">-- Select existing group --</option>
+          <% canonicalGroups.forEach(g => { %>
+            <option value="<%= g.canonical_name %>"><%= g.canonical_name %></option>
+          <% }) %>
+          <option value="__new__">+ Create new canonical name...</option>
+        </select>
+        <div id="newNameField" style="display:none" class="mb-3">
+          <label class="sg-label">NEW CANONICAL NAME</label>
+          <input type="text" id="newCanonicalInput" class="sg-input" placeholder="e.g. 7-Zip">
+        </div>
+        <button type="submit" class="btn-create w-100" onclick="return prepareQuickMap()">
+          <i class="bi bi-check2-circle me-2"></i>CONFIRM MAPPING
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<style>
+  .panel-card {
+    background: rgba(15,23,42,0.7);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 14px;
+    overflow: hidden;
+    backdrop-filter: blur(8px);
+  }
+  .panel-header {
+    background: rgba(255,255,255,0.03);
+    border-bottom: 1px solid rgba(255,255,255,0.07);
+    padding: 14px 20px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    color: #94a3b8;
+    display: flex;
+    align-items: center;
+  }
+  .panel-body { padding: 20px; max-height: 600px; overflow-y: auto; }
+  .stats-bar { display: flex; gap: 12px; flex-wrap: wrap; }
+  .stat-pill {
+    background: rgba(15,23,42,0.6);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 10px;
+    padding: 10px 20px;
+    display: flex; flex-direction: column;
+  }
+  .stat-label { font-size: 0.62rem; letter-spacing: 1.5px; color: #64748b; font-weight: 700; }
+  .stat-value { font-size: 1.4rem; font-weight: 800; color: #e2e8f0; line-height: 1.2; }
+  .group-card {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 10px;
+    padding: 14px;
+    transition: border-color 0.2s;
+  }
+  .group-card:hover { border-color: rgba(34,211,238,0.2); }
+  .canonical-label { font-weight: 800; font-size: 0.9rem; color: #e2e8f0; }
+  .member-count {
+    font-size: 0.65rem; background: rgba(34,211,238,0.1);
+    color: #22d3ee; padding: 2px 8px; border-radius: 20px;
+    font-weight: 700; letter-spacing: 0.5px;
+  }
+  .member-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .member-tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 6px; padding: 3px 8px;
+    font-size: 0.78rem; color: #cbd5e1;
+  }
+  .member-remove {
+    background: none; border: none; color: #ef4444;
+    padding: 0; line-height: 1; cursor: pointer; font-size: 0.75rem;
+    opacity: 0.6; transition: opacity 0.15s;
+  }
+  .member-remove:hover { opacity: 1; }
+  .unmapped-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
+  .unmapped-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 12px; border-radius: 8px;
+    background: rgba(245,158,11,0.04); border: 1px solid rgba(245,158,11,0.1);
+    transition: background 0.15s;
+  }
+  .unmapped-item:hover { background: rgba(245,158,11,0.08); }
+  .unmapped-name { font-size: 0.82rem; color: #fbbf24; font-weight: 600; }
+  .btn-quick-map {
+    background: rgba(34,211,238,0.1); border: 1px solid rgba(34,211,238,0.2);
+    color: #22d3ee; font-size: 0.7rem; font-weight: 700;
+    padding: 3px 10px; border-radius: 6px; cursor: pointer; transition: 0.2s;
+  }
+  .btn-quick-map:hover { background: rgba(34,211,238,0.2); }
+  .sg-label { font-size: 0.68rem; font-weight: 700; letter-spacing: 1.2px; color: #64748b; display: block; margin-bottom: 6px; }
+  .sg-input, .sg-select {
+    width: 100%; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+    color: #e2e8f0; border-radius: 8px; padding: 9px 12px;
+    font-size: 0.85rem; transition: border-color 0.2s;
+  }
+  .sg-input:focus, .sg-select:focus { outline: none; border-color: #22d3ee; background: rgba(34,211,238,0.05); }
+  .sg-select option { background: #0f172a; }
+  .sg-search-input { background: none; border: none; outline: none; color: #e2e8f0; font-size: 0.85rem; width: 100%; }
+  .search-box {
+    display: flex; align-items: center;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px; padding: 8px 12px;
+  }
+  .btn-create {
+    background: linear-gradient(135deg, rgba(34,211,238,0.2), rgba(34,211,238,0.1));
+    border: 1px solid rgba(34,211,238,0.3); color: #22d3ee;
+    font-weight: 800; font-size: 0.78rem; letter-spacing: 1px;
+    padding: 11px; border-radius: 9px; cursor: pointer; transition: 0.2s;
+  }
+  .btn-create:hover { background: rgba(34,211,238,0.25); border-color: #22d3ee; }
+  .btn-add-sm {
+    background: rgba(34,211,238,0.08); border: 1px solid rgba(34,211,238,0.2);
+    color: #22d3ee; font-size: 0.7rem; font-weight: 700;
+    padding: 4px 12px; border-radius: 6px; cursor: pointer; transition: 0.2s;
+  }
+  .btn-add-sm:hover { background: rgba(34,211,238,0.18); }
+  .btn-icon-danger {
+    background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.2);
+    color: #ef4444; padding: 3px 8px; border-radius: 6px; cursor: pointer; font-size: 0.75rem; transition: 0.2s;
+  }
+  .btn-icon-danger:hover { background: rgba(239,68,68,0.2); }
+  .badge-count { background: rgba(34,211,238,0.12); color: #22d3ee; font-size: 0.7rem; padding: 2px 8px; border-radius: 20px; font-weight: 700; }
+  .badge-warn { background: rgba(245,158,11,0.12) !important; color: #fbbf24 !important; }
+  .add-to-group-form { display: flex; gap: 6px; align-items: flex-start; flex-direction: column; }
+  .add-to-group-form .sg-select { font-size: 0.78rem; padding: 6px 10px; }
+  .empty-state { text-align: center; padding: 30px; }
+  .node-btn {
+    display: inline-block; background: rgba(255,255,255,0.05); color: #fff;
+    text-decoration: none; padding: 10px 20px; border-radius: 10px;
+    font-size: 0.75rem; font-weight: 700; border: 1px solid rgba(255,255,255,0.1); transition: 0.3s;
+  }
+  .node-btn:hover { background: #fff; color: #000; }
+  .sg-modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+    backdrop-filter: blur(4px); z-index: 9999;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .sg-modal {
+    background: #0f172a; border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 14px; width: 460px; max-width: 95vw;
+    animation: modalIn 0.2s ease;
+  }
+  @keyframes modalIn { from { transform: scale(0.94); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .sg-modal-header {
+    padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,0.07);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 0.8rem; font-weight: 800; letter-spacing: 1px; color: #94a3b8;
+  }
+  .modal-close { background: none; border: none; color: #64748b; cursor: pointer; font-size: 1rem; }
+  .modal-close:hover { color: #e2e8f0; }
+  .sg-modal-body { padding: 20px; }
+  .panel-body::-webkit-scrollbar, .unmapped-list::-webkit-scrollbar { width: 4px; }
+  .panel-body::-webkit-scrollbar-thumb, .unmapped-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+</style>
+
+<script>
+  document.getElementById('searchUnmapped')?.addEventListener('input', function () {
+    const q = this.value.toLowerCase();
+    document.querySelectorAll('#unmappedList .unmapped-item').forEach(item => {
+      item.style.display = item.dataset.name.includes(q) ? '' : 'none';
+    });
+  });
+
+  function quickMap(name) {
+    document.getElementById('modalMemberName').textContent = name;
+    document.getElementById('modalMemberInput').value = name;
+    document.getElementById('modalCanonicalSelect').value = '';
+    document.getElementById('newNameField').style.display = 'none';
+    document.getElementById('quickMapModal').style.display = 'flex';
+  }
+  function closeModal() {
+    document.getElementById('quickMapModal').style.display = 'none';
+  }
+  document.getElementById('quickMapModal')?.addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+  });
+  document.getElementById('modalCanonicalSelect')?.addEventListener('change', function() {
+    document.getElementById('newNameField').style.display = this.value === '__new__' ? 'block' : 'none';
+  });
+  function prepareQuickMap() {
+    const sel = document.getElementById('modalCanonicalSelect');
+    if (sel.value === '__new__') {
+      const newVal = document.getElementById('newCanonicalInput').value.trim();
+      if (!newVal) { alert('Please enter a canonical name'); return false; }
+      sel.innerHTML += `<option value="${newVal}" selected>${newVal}</option>`;
+      sel.value = newVal;
+    }
+    return true;
+  }
+</script>
+
+<%- include('partials/footer') %>

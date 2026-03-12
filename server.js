@@ -1,0 +1,502 @@
+// Server.js
+const express = require('express');
+const mysql = require('mysql2/promise');
+const multer = require('multer');
+const fs = require('fs');
+const path = require('path');
+const session = require('express-session');
+const zlib = require('zlib');
+
+const app = express();
+
+/* ================= STORAGE CONFIG — WINDOWS agent.exe ================= */
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const dir = './agent/';
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir);
+    cb(null, dir);
+  },
+  filename: (req, file, cb) => {
+    cb(null, 'agent.exe');
+  }
+});
+const upload = multer({ storage });
+
+/* ================= STORAGE CONFIG — LINUX agent.py ================= */
+const storageLinux = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const dir = './agent_linux/';
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir);
+    cb(null, dir);
+  },
+  filename: (req, file, cb) => {
+    cb(null, 'agent.py');   // always overwrites
+  }
+});
+const uploadLinux = multer({ storage: storageLinux });
+
+/* ================= BASIC MIDDLEWARE ================= */
+const compression = require('compression');
+app.use(compression());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true }));
+
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
+app.use(express.static('public'));
+
+app.use(session({
+  secret: 'inventory-secret-key',
+  resave: false,
+  saveUninitialized: false,
+  cookie: { maxAge: 60 * 60 * 1000 }
+}));
+
+/* ================= DB ================= */
+const db = mysql.createPool({
+  host: '192.168.6.189',
+  user: 'inv_user',
+  password: 'StrongPassword@123',
+  database: 'invantory',
+  waitForConnections: true,
+  connectionLimit: 10
+});
+
+/* ================= AUTH MIDDLEWARE ================= */
+function isAuthenticated(req, res, next) {
+  if (req.session.user) return next();
+  res.redirect('/login');
+}
+
+/* ================= INSTALLER DOWNLOAD ================= */
+app.get('/download', isAuthenticated, (req, res) => {
+  const filePath = path.join(__dirname, 'do_not_touch_system', 'AgentInstaller.msi');
+  if (!fs.existsSync(filePath)) return res.status(404).send("Installer not found");
+  res.download(filePath, 'AgentInstaller.msi');
+});
+
+/* ================= VERSION COMPARE ================= */
+function compareVersions(v1, v2) {
+  const a = (v1 || '').split('.').map(n => parseInt(n) || 0);
+  const b = (v2 || '').split('.').map(n => parseInt(n) || 0);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) > (b[i] || 0)) return 1;
+    if ((a[i] || 0) < (b[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+/* ================= PUBLIC INSTALLER DOWNLOADS ================= */
+const INSTALLER_DIR = path.join(__dirname, 'installer');
+
+app.get('/installer/download/windows', (req, res) => {
+  const file = path.join(INSTALLER_DIR, 'AgentInstaller.msi');
+  if (!fs.existsSync(file)) return res.status(404).send('Installer not found');
+  res.download(file, 'AgentInstaller.msi');
+});
+
+app.get('/installer/download/rpm', (req, res) => {
+  const files = fs.readdirSync(INSTALLER_DIR).filter(f => f.endsWith('.rpm'));
+  if (!files.length) return res.status(404).send('RPM installer not found');
+  const file = path.join(INSTALLER_DIR, files[0]);
+  res.download(file, files[0]);
+});
+
+app.get('/installer/download/deb', (req, res) => {
+  const files = fs.readdirSync(INSTALLER_DIR).filter(f => f.endsWith('.deb'));
+  if (!files.length) return res.status(404).send('DEB installer not found');
+  const file = path.join(INSTALLER_DIR, files[0]);
+  res.download(file, files[0]);
+});
+
+/* ================= LOGIN ================= */
+app.get('/login', (req, res) => res.render('login', { error: null }));
+
+app.post('/login', async (req, res) => {
+  const { email, password } = req.body;
+  const [[user]] = await db.query("SELECT * FROM users WHERE email = ?", [email]);
+  if (!user || user.password !== password) {
+    return res.render('login', { error: 'Invalid credentials' });
+  }
+  req.session.user = { id: user.id, name: user.name, email: user.email };
+  res.redirect('/dashboard');
+});
+
+app.get('/logout', (req, res) => req.session.destroy(() => res.redirect('/login')));
+
+/* ================= ROOT ================= */
+app.get('/', (req, res) => {
+  if (!req.session.user) return res.redirect('/login');
+  res.redirect('/dashboard');
+});
+
+/* ================= DASHBOARD ================= */
+app.get('/dashboard', isAuthenticated, async (req, res) => {
+  const [machines] = await db.query("SELECT * FROM machines ORDER BY last_seen DESC");
+  const [[settings]] = await db.query("SELECT * FROM settings WHERE id = 1");
+
+  res.render('machines', {
+    machines,
+    currentVersion: settings.agent_version,
+    currentInterval: settings.check_interval
+  });
+});
+
+/* ================= MACHINE SOFTWARE ================= */
+app.get('/machine/:id', isAuthenticated, async (req, res) => {
+  const machineId = req.params.id;
+  const [[machine]] = await db.query("SELECT hostname FROM machines WHERE id = ?", [machineId]);
+
+  const [software] = await db.query(
+    "SELECT name, version, publisher FROM software WHERE machine_id=? ORDER BY name",
+    [machineId]
+  );
+
+  // Load canonical mappings from DB
+  const [mappings] = await db.query("SELECT canonical_name, member_name FROM software_groups");
+  const canonicalMap = {};
+  mappings.forEach(m => {
+    canonicalMap[m.member_name.toLowerCase()] = m.canonical_name.toLowerCase();
+  });
+
+  // Resolve key: Level 1 = DB mapping, Level 2 = auto-normalize
+  const resolveKey = (name) => {
+    // Level 1: exact match from software_groups table
+    if (canonicalMap[name.toLowerCase()]) {
+      return canonicalMap[name.toLowerCase()];
+    }
+
+    // Level 2: auto-normalize fallback (strip version numbers, arch, edition suffixes)
+    return name
+      .toLowerCase()
+      .replace(/\s+v?\d+[\d.]*(\s*\(.*?\))?/g, '')  // strip version numbers like "25.01 (x64)"
+      .replace(/\s+\(.*?\)/g, '')                     // strip any remaining parentheticals
+      .replace(/\s+(x64|x86|32-bit|64-bit|edition|version)\b/gi, '') // strip arch/edition words
+      .trim();
+  };
+
+  // Build latest version map using canonical keys
+  const [allSoftware] = await db.query("SELECT name, version FROM software");
+  const latestMap = {};
+  allSoftware.forEach(s => {
+    const key = resolveKey(s.name);
+    if (!latestMap[key] || compareVersions(s.version, latestMap[key]) > 0) {
+      latestMap[key] = s.version;
+    }
+  });
+
+  software.forEach(s => {
+    s.canonicalKey = resolveKey(s.name);
+    s.normalizedKey = s.canonicalKey;
+    s.latest = latestMap[s.canonicalKey] || s.version;
+    s.status = compareVersions(s.version, s.latest) >= 0 ? 'LATEST' : 'OUTDATED';
+  });
+
+  software.sort((a, b) => a.canonicalKey.localeCompare(b.canonicalKey) || a.name.localeCompare(b.name));
+
+  res.render('software', { machine, software });
+});
+
+/* ================================================================
+   SOFTWARE GROUPS (Canonical Names)
+================================================================ */
+
+app.get('/admin/software-groups', isAuthenticated, async (req, res) => {
+  const [nameRows] = await db.query("SELECT DISTINCT name FROM software ORDER BY name");
+  const allNames = nameRows.map(r => r.name);
+
+  const [mappings] = await db.query(
+    "SELECT canonical_name, member_name FROM software_groups ORDER BY canonical_name, member_name"
+  );
+
+  const groupMap = {};
+  const mappedSet = new Set();
+  mappings.forEach(m => {
+    if (!groupMap[m.canonical_name]) groupMap[m.canonical_name] = [];
+    groupMap[m.canonical_name].push(m.member_name);
+    mappedSet.add(m.member_name);
+  });
+
+  const canonicalGroups = Object.entries(groupMap).map(([canonical_name, members]) => ({ canonical_name, members }));
+  const unmappedNames = allNames.filter(n => !mappedSet.has(n));
+  const mappedCount = mappedSet.size;
+
+  res.render('software_groups', { allNames, canonicalGroups, unmappedNames, mappedCount });
+});
+
+app.post('/admin/software-groups/add', isAuthenticated, async (req, res) => {
+  const { canonical_name, member_name } = req.body;
+  if (!canonical_name || !member_name) return res.redirect('/admin/software-groups');
+  await db.query(
+    "INSERT IGNORE INTO software_groups (canonical_name, member_name) VALUES (?, ?)",
+    [canonical_name.trim(), member_name.trim()]
+  );
+  res.redirect('/admin/software-groups');
+});
+
+app.post('/admin/software-groups/remove-member', isAuthenticated, async (req, res) => {
+  const { member_name } = req.body;
+  await db.query("DELETE FROM software_groups WHERE member_name = ?", [member_name]);
+  res.redirect('/admin/software-groups');
+});
+
+app.post('/admin/software-groups/delete-canonical', isAuthenticated, async (req, res) => {
+  const { canonical_name } = req.body;
+  await db.query("DELETE FROM software_groups WHERE canonical_name = ?", [canonical_name]);
+  res.redirect('/admin/software-groups');
+});
+
+/* ================= HARDWARE HISTORY ================= */
+app.get('/machine/:id/history', isAuthenticated, async (req, res) => {
+  const machineId = req.params.id;
+  const [[machine]] = await db.query(
+    "SELECT hostname, ip_address, os, ram, disk, last_seen, c_used_gb, c_total_gb, d_used_gb, d_total_gb, disk_serial FROM machines WHERE id = ?",
+    [machineId]
+  );
+  const [history] = await db.query(
+    "SELECT * FROM hardware_history WHERE machine_id=? ORDER BY change_date DESC",
+    [machineId]
+  );
+  res.render('hw_history', { machine, history });
+});
+
+/* ================= HARDWARE LOGS ================= */
+app.get('/hardware-logs', async (req, res) => {
+  try {
+    const [logs] = await db.query(`
+      SELECT h.*, m.hostname, m.ip_address,
+             DATE_FORMAT(h.change_date, '%Y-%m-%d %H:%i') as formatted_date
+      FROM hardware_history h
+      JOIN machines m ON h.machine_id = m.id
+      ORDER BY h.change_date DESC
+    `);
+    res.render('hardware_logs', { logs });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error fetching logs");
+  }
+});
+
+/* ================= ADMIN PAGE ================= */
+app.get('/admin', isAuthenticated, async (req, res) => {
+  const [[settings]] = await db.query(
+    "SELECT agent_version, check_interval, linux_agent_version, linux_check_interval FROM settings WHERE id = 1"
+  );
+  res.render('admin', {
+    currentVersion:       settings.agent_version,
+    currentInterval:      settings.check_interval,
+    currentLinuxVersion:  settings.linux_agent_version  || '1.0.0',
+    currentLinuxInterval: settings.linux_check_interval || 60
+  });
+});
+
+/* ================= WINDOWS: SET INTERVAL ================= */
+app.post('/admin/set-interval', async (req, res) => {
+  const { seconds } = req.body;
+  await db.query("UPDATE settings SET check_interval = ? WHERE id = 1", [parseInt(seconds)]);
+  res.redirect('/admin');
+});
+
+/* ================= WINDOWS: PUSH UPDATE ================= */
+app.post('/admin/push-update', upload.single('agentFile'), async (req, res) => {
+  if (!req.file) return res.status(400).send('No file uploaded.');
+  const [[config]] = await db.query("SELECT agent_version FROM settings WHERE id = 1");
+  let parts = config.agent_version.split('.').map(Number);
+  parts[2] += 1;
+  await db.query("UPDATE settings SET agent_version = ? WHERE id = 1", [parts.join('.')]);
+  res.redirect('/admin');
+});
+
+/* ================= WINDOWS: VERSION ENDPOINT (PUBLIC) ================= */
+app.get('/agent/version', async (req, res) => {
+  const [[config]] = await db.query("SELECT * FROM settings WHERE id = 1");
+  res.json({
+    version: config.agent_version,
+    url: `${req.protocol}://${req.get('host')}/agent/download`,
+    check_interval: config.check_interval
+  });
+});
+
+/* ================= WINDOWS: DOWNLOAD (PUBLIC) ================= */
+app.get('/agent/download', (req, res) => {
+  res.download('./agent/agent.exe', 'agent.exe');
+});
+
+/* ================= WINDOWS: INSTALLER FILES (PUBLIC) ================= */
+const AGENT_DIR = path.join(__dirname, 'do_not_touch_system');
+const INSTALLER_FILES = ['agent.exe', 'agent_updater.exe', 'agent_updater.xml'];
+
+app.get('/agent/installer/:filename', (req, res) => {
+  const { filename } = req.params;
+  if (!INSTALLER_FILES.includes(filename)) return res.status(403).json({ error: 'File not allowed' });
+  const filePath = path.join(AGENT_DIR, filename);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found' });
+  res.download(filePath);
+});
+
+/* ================================================================
+   LINUX ROUTES
+================================================================ */
+
+/* ── Linux: version endpoint (called by agent_updater.py) ── */
+app.get('/agent_linux/version', async (req, res) => {
+  const [[config]] = await db.query("SELECT * FROM settings WHERE id = 1");
+  res.json({
+    version:        config.linux_agent_version  || '1.0.0',
+    url:            `${req.protocol}://${req.get('host')}/agent_linux/download/agent.py`,
+    check_interval: config.linux_check_interval || 60
+  });
+});
+
+/* ── Linux: set interval ── */
+app.post('/admin/set-interval-linux', isAuthenticated, async (req, res) => {
+  const { seconds } = req.body;
+  await db.query("UPDATE settings SET linux_check_interval = ? WHERE id = 1", [parseInt(seconds)]);
+  res.redirect('/admin');
+});
+
+/* ── Linux: push update (upload new agent.py) ── */
+app.post('/admin/push-update-linux', isAuthenticated, uploadLinux.single('agentFile'), async (req, res) => {
+  if (!req.file) return res.status(400).send('No file uploaded.');
+
+  const [[config]] = await db.query("SELECT linux_agent_version FROM settings WHERE id = 1");
+  let parts = (config.linux_agent_version || '1.0.0').split('.').map(Number);
+  parts[2] += 1;
+  const newVersion = parts.join('.');
+
+  await db.query("UPDATE settings SET linux_agent_version = ? WHERE id = 1", [newVersion]);
+  console.log(`[Linux] Agent updated to v${newVersion}`);
+  res.redirect('/admin');
+});
+
+/* ── Linux: download agent files (PUBLIC — called by updater) ── */
+const LINUX_AGENT_DIR = path.join(__dirname, 'agent_linux');
+const LINUX_ALLOWED_FILES = ['agent.py', 'agent_updater.py'];
+
+app.get('/agent_linux/download/:filename', (req, res) => {
+  const { filename } = req.params;
+  if (!LINUX_ALLOWED_FILES.includes(filename)) {
+    return res.status(403).json({ error: 'File not allowed' });
+  }
+  const filePath = path.join(LINUX_AGENT_DIR, filename);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ error: 'File not found' });
+  }
+  res.download(filePath, filename);
+});
+
+/* ================================================================
+   AGENT REPORT — handles both Windows and Linux (same endpoint)
+================================================================ */
+
+app.post('/agent/report', async (req, res) => {
+  const {
+    hostname,
+    ip,
+    os,
+    ram,
+    disk,
+    c_used_gb,
+    c_total_gb,
+    d_used_gb,
+    d_total_gb,
+    disk_serial,
+    software
+  } = req.body;
+
+  if (!hostname || !Array.isArray(software)) {
+    return res.status(400).json({ error: 'Invalid payload' });
+  }
+
+  const conn = await db.getConnection();
+
+  try {
+    await conn.beginTransaction();
+
+    await conn.query(
+      `INSERT INTO machines (
+        hostname,
+        ip_address,
+        os,
+        ram,
+        disk,
+        last_seen,
+        c_used_gb,
+        c_total_gb,
+        d_used_gb,
+        d_total_gb,
+        disk_serial
+      )
+      VALUES (?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        ip_address = VALUES(ip_address),
+        os = VALUES(os),
+        ram = VALUES(ram),
+        disk = VALUES(disk),
+        last_seen = NOW(),
+        c_used_gb = VALUES(c_used_gb),
+        c_total_gb = VALUES(c_total_gb),
+        d_used_gb = VALUES(d_used_gb),
+        d_total_gb = VALUES(d_total_gb),
+        disk_serial = VALUES(disk_serial)`,
+      [
+        hostname,
+        ip,
+        os,
+        ram,
+        disk,
+        c_used_gb,
+        c_total_gb,
+        d_used_gb,
+        d_total_gb,
+        disk_serial
+      ]
+    );
+
+    const [[machine]] = await conn.query(
+      "SELECT id FROM machines WHERE hostname=?",
+      [hostname]
+    );
+
+    if (!machine) {
+      throw new Error("Machine insert/update failed");
+    }
+
+    const machineId = machine.id;
+
+    await conn.query(
+      "DELETE FROM software WHERE machine_id=?",
+      [machineId]
+    );
+
+    if (software.length) {
+      const values = software.map(s => [
+        machineId,
+        s.name,
+        s.version,
+        s.publisher,
+        s.hash
+      ]);
+
+      await conn.query(
+        "INSERT INTO software (machine_id, name, version, publisher, hash) VALUES ?",
+        [values]
+      );
+    }
+
+    await conn.commit();
+    res.json({ status: 'ok' });
+
+  } catch (err) {
+    await conn.rollback();
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+/* ================= START ================= */
+app.listen(3000, '0.0.0.0', () => {
+  console.log('✅ Inventory server running on port 3000');
+});

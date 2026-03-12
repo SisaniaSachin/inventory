@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Software Inventory</title>
+    <link href="/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --bg-deep: #0a0c10;
+            --accent-cyan: #22d3ee;
+            --accent-purple: #a855f7;
+            --glass-card: rgba(255, 255, 255, 0.05);
+            --border-light: rgba(255, 255, 255, 0.1);
+        }
+
+        body {
+            background-color: var(--bg-deep);
+            color: #e2e8f0;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            min-height: 100vh;
+            margin: 0;
+            overflow-x: hidden;
+        }
+
+        /* Dynamic Glow Background */
+        #cursor-glow {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 800px;
+            height: 800px;
+            background: radial-gradient(circle, rgba(34, 211, 238, 0.1) 0%, rgba(168, 85, 247, 0.03) 40%, transparent 70%);
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            z-index: -1;
+            transition: transform 0.15s ease-out;
+        }
+
+        /* Modern Glass Navbar */
+        .navbar-custom {
+            background: rgba(10, 12, 16, 0.8) !important;
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border-light);
+            margin-bottom: 2rem;
+        }
+
+        .navbar-brand {
+            font-weight: 700;
+            letter-spacing: 1px;
+            background: linear-gradient(90deg, var(--accent-cyan), var(--accent-purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* Styling for cards within your pages */
+        .inventory-card {
+            background: var(--glass-card);
+            backdrop-filter: blur(15px);
+            border: 1px solid var(--border-light);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body>
+
+<div id="cursor-glow"></div>
+
+<nav class="navbar navbar-dark navbar-custom">
+  <div class="container-fluid">
+    <span class="navbar-brand">INVENTORY SERVER</span>
+    <div class="d-flex">
+        <a href="/" class="btn btn-sm btn-outline-info border-0">Dashboard</a>
+    </div>
+  </div>
+</nav>
+
+<div class="container">

@@ -1,30 +1,71 @@
 <%- include('partials/header') %>
 
 <div class="container mt-4 pb-5">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
         <div class="d-flex gap-3">
             <div class="stat-glass-card">
                 <span class="label">TOTAL NODES</span>
                 <span class="count"><%= machines.length %></span>
             </div>
-            <div class="stat-glass-card warning">
-                <span class="label">HARDWARE CHANGES</span>
-                <span class="count"><%= machines.filter(m => m.has_changed).length %></span>
+            <div class="stat-glass-card success">
+                <span class="label">Agent Offline</span>
+                <span class="count"><%= machines.filter(m => !m.last_seen || new Date(m.last_seen).toDateString() === new Date().toDateString()).length %></span>
             </div>
+            <div class="stat-glass-card warning">
+                <span class="label">Agent Offline</span>
+                <span class="count"><%= machines.filter(m => !m.last_seen || new Date(m.last_seen).toDateString() !== new Date().toDateString()).length %></span>
+            </div>
+            
         </div>
 
-        <div class="view-controls">
-            <button id="toggleViewBtn" class="btn btn-outline-info" onclick="toggleView()">
-                <i class="bi bi-table"></i> <span id="toggleText">Switch to Table View</span>
-            </button>
-        </div>
+        <div class="view-controls d-flex gap-2">
+    <button class="btn btn-outline-success" onclick="openReportModal()">
+    <i class="bi bi-file-earmark-bar-graph"></i> Generate Report
+</button>
+    <button id="toggleViewBtn" class="btn btn-outline-info" onclick="toggleView()">
+        <i class="bi bi-table"></i> <span id="toggleText">Switch to Table View</span>
+    </button>
+</div>
     </div>
 
+    <!-- Search Bar -->
+    <div class="mb-4">
+        <form action="/search/software" method="GET" class="d-flex gap-2 align-items-center">
+            <div class="search-box" style="max-width: 400px; flex: 1;">
+                <i class="bi bi-search search-icon"></i>
+                <input
+                    type="text"
+                    name="q"
+                    id="machineSearch"
+                    class="search-input"
+                    placeholder="Search hostname, IP, OS or software name..."
+                    value="<%= typeof searchQuery !== 'undefined' ? searchQuery : '' %>"
+                    oninput="filterMachines(this.value)"
+                />
+            </div>
+            <button type="submit" class="btn btn-outline-info btn-sm px-3">
+                <i class="bi bi-layers"></i> Search Software
+            </button>
+            <% if (typeof isSearchResult !== 'undefined' && isSearchResult) { %>
+                <a href="/dashboard" class="btn btn-outline-secondary btn-sm px-3">
+                    <i class="bi bi-x-lg"></i> Clear
+                </a>
+            <% } %>
+        </form>
+    </div>
+
+    <!-- Search Result Banner -->
+    <% if (typeof isSearchResult !== 'undefined' && isSearchResult) { %>
+        <div class="search-banner mb-4">
+            <i class="bi bi-funnel-fill me-2"></i>
+            Showing <strong><%= machines.length %></strong> machine<%= machines.length !== 1 ? 's' : '' %> with software matching
+            <span class="search-query-tag">"<%= searchQuery %>"</span>
+        </div>
+    <% } %>
+
     <div id="cardView" class="row g-4">
-        <% machines.forEach(m => { 
-            // Logic: Check if synced today
+        <% machines.forEach(m => {
             const isSyncedToday = m.last_seen && new Date(m.last_seen).toDateString() === new Date().toDateString();
-            // Color logic: warn if hardware changed OR if not synced today
             const statusClass = (m.has_changed || !isSyncedToday) ? 'pulse-warn' : 'pulse-safe';
         %>
             <div class="col-xl-4 col-md-6">
@@ -57,6 +98,12 @@
                                 <% if(!isSyncedToday && m.last_seen) { %> <i class="bi bi-clock-history"></i><% } %>
                             </span>
                         </div>
+                        <% if (typeof isSearchResult !== 'undefined' && isSearchResult && m.matched_software) { %>
+                        <div class="info-row">
+                            <span class="info-label">MATCHED</span>
+                            <span class="info-value text-warning small"><%= m.matched_software %></span>
+                        </div>
+                        <% } %>
                     </div>
 
                     <div class="node-footer">
@@ -84,11 +131,14 @@
                     <th>OS Version</th>
                     <th>Hardware State</th>
                     <th>Last Sync</th>
+                    <% if (typeof isSearchResult !== 'undefined' && isSearchResult) { %>
+                    <th>Matched Software</th>
+                    <% } %>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
-                <% machines.forEach(m => { 
+                <% machines.forEach(m => {
                     const isSyncedToday = m.last_seen && new Date(m.last_seen).toDateString() === new Date().toDateString();
                     const statusClass = (m.has_changed || !isSyncedToday) ? 'pulse-warn' : 'pulse-safe';
                 %>
@@ -109,12 +159,15 @@
                         <td class="align-middle small <%= isSyncedToday ? 'text-white' : 'text-warning' %>">
                             <%= m.last_seen ? m.last_seen.toLocaleString() : 'Never' %>
                         </td>
+                        <% if (typeof isSearchResult !== 'undefined' && isSearchResult) { %>
+                        <td class="align-middle small text-warning"><%= m.matched_software || '-' %></td>
+                        <% } %>
                         <td class="align-middle">
                             <div class="action-pill">
                                 <a href="/machine/<%= m.id %>" title="Software">
                                     <i class="bi bi-box-seam">S/w</i>
                                 </a>
-                                <div class="vr"></div> 
+                                <div class="vr"></div>
                                 <a href="/machine/<%= m.id %>/history" title="Hardware">
                                     <i class="bi bi-cpu">H/w</i>
                                 </a>
@@ -126,7 +179,33 @@
         </table>
     </div>
 </div>
-
+<!-- Report Modal -->
+<div class="modal-overlay" id="reportModal" onclick="closeReportModal(event)">
+    <div class="report-modal">
+        <div class="report-modal-header">
+            <h6 class="m-0"><i class="bi bi-file-earmark-bar-graph me-2 text-success"></i>Generate Report</h6>
+            <button class="modal-close-btn" onclick="closeReportModal(true)"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <p class="text-muted small mb-3">Select the platform to generate a software inventory report for:</p>
+        <div class="report-options">
+            <a href="/report/software?platform=linux" target="_blank" class="report-option-btn linux" onclick="closeReportModal(true)">
+                <i class="bi bi-terminal-fill"></i>
+                <span class="opt-label">Linux</span>
+                <span class="opt-sub">Linux machines only</span>
+            </a>
+            <a href="/report/software?platform=windows" target="_blank" class="report-option-btn windows" onclick="closeReportModal(true)">
+                <i class="bi bi-windows"></i>
+                <span class="opt-label">Microsoft</span>
+                <span class="opt-sub">Windows machines only</span>
+            </a>
+            <a href="/report/software?platform=all" target="_blank" class="report-option-btn all" onclick="closeReportModal(true)">
+                <i class="bi bi-globe2"></i>
+                <span class="opt-label">All</span>
+                <span class="opt-sub">Every machine</span>
+            </a>
+        </div>
+    </div>
+</div>
 <script>
     function toggleView() {
         const cardView = document.getElementById('cardView');
@@ -146,9 +225,72 @@
             toggleIcon.className = "bi bi-grid-3x3-gap";
         }
     }
+
+    function openReportModal() {
+    document.getElementById('reportModal').classList.add('active');
+}
+function closeReportModal(force) {
+    if (force === true || event?.target === document.getElementById('reportModal')) {
+        document.getElementById('reportModal').classList.remove('active');
+    }
+}
+    function filterMachines(value) {
+        const query = (value || '').toLowerCase();
+
+        document.querySelectorAll('#cardView .col-xl-4').forEach(card => {
+            card.style.display = card.innerText.toLowerCase().includes(query) ? '' : 'none';
+        });
+
+        document.querySelectorAll('#tableView tbody tr').forEach(row => {
+            row.style.display = row.innerText.toLowerCase().includes(query) ? '' : 'none';
+        });
+    }
 </script>
 
 <style>
+    .search-box {
+        position: relative;
+    }
+    .search-icon {
+        position: absolute;
+        left: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #64748b;
+        font-size: 0.9rem;
+    }
+    .search-input {
+        width: 100%;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+        padding: 10px 16px 10px 38px;
+        color: #e2e8f0;
+        font-size: 0.875rem;
+        outline: none;
+        transition: 0.2s;
+    }
+    .search-input::placeholder { color: #475569; }
+    .search-input:focus {
+        border-color: #22d3ee;
+        box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.1);
+        background: rgba(255, 255, 255, 0.08);
+    }
+    .search-banner {
+        background: rgba(34, 211, 238, 0.07);
+        border: 1px solid rgba(34, 211, 238, 0.2);
+        border-radius: 10px;
+        padding: 10px 16px;
+        font-size: 0.875rem;
+        color: #94a3b8;
+    }
+    .search-query-tag {
+        background: rgba(34, 211, 238, 0.15);
+        color: #22d3ee;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-weight: 600;
+    }
     .action-pill {
         display: inline-flex;
         align-items: center;
@@ -200,6 +342,7 @@
         flex-direction: column;
     }
     .stat-glass-card.warning { border-left: 4px solid #fbbf24; }
+    .stat-glass-card.success { border-left: 4px solid #22c55e; }
     .stat-glass-card .label { font-size: 0.7rem; color: #94a3b8; font-weight: 700; letter-spacing: 1px; }
     .stat-glass-card .count { font-size: 1.8rem; font-weight: 800; color: #fff; }
 
@@ -219,7 +362,6 @@
         box-shadow: 0 0 30px rgba(34, 211, 238, 0.15);
         transform: translateY(-5px);
     }
-
     .node-header {
         display: flex;
         justify-content: space-between;
@@ -227,14 +369,13 @@
         margin-bottom: 25px;
     }
     .node-title { display: flex; align-items: center; gap: 12px; }
-    .os-tag { 
-        background: rgba(255,255,255,0.05); 
-        padding: 4px 10px; 
-        border-radius: 6px; 
-        font-size: 0.7rem; 
+    .os-tag {
+        background: rgba(255,255,255,0.05);
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 0.7rem;
         color: #94a3b8;
     }
-
     .node-body { flex-grow: 1; display: flex; flex-direction: column; gap: 12px; }
     .info-row { display: flex; justify-content: space-between; font-size: 0.85rem; }
     .info-label { color: #64748b; font-weight: 600; }
@@ -261,8 +402,79 @@
     .pulse-indicator { width: 10px; height: 10px; border-radius: 50%; }
     .pulse-safe { background: #22c55e; box-shadow: 0 0 10px #22c55e; }
     .pulse-warn { background: #fbbf24; box-shadow: 0 0 10px #fbbf24; animation: blink 1s infinite; }
-    
+
     @keyframes blink { 50% { opacity: 0.4; } }
+    .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(4px);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+}
+.modal-overlay.active { display: flex; }
+
+.report-modal {
+    background: #0f172a;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 18px;
+    padding: 28px;
+    width: 100%;
+    max-width: 420px;
+    box-shadow: 0 25px 60px rgba(0,0,0,0.5);
+}
+.report-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+}
+.modal-close-btn {
+    background: none;
+    border: none;
+    color: #64748b;
+    font-size: 1rem;
+    cursor: pointer;
+    transition: 0.2s;
+}
+.modal-close-btn:hover { color: #fff; }
+
+.report-options {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.report-option-btn {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 18px;
+    border-radius: 12px;
+    text-decoration: none;
+    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(255,255,255,0.03);
+    transition: 0.2s all;
+    color: #e2e8f0;
+}
+.report-option-btn i {
+    font-size: 1.4rem;
+    width: 28px;
+    text-align: center;
+}
+.report-option-btn .opt-label {
+    font-weight: 700;
+    font-size: 0.95rem;
+    flex: 1;
+}
+.report-option-btn .opt-sub {
+    font-size: 0.72rem;
+    color: #64748b;
+}
+.report-option-btn.linux:hover  { border-color: #22c55e; background: rgba(34,197,94,0.08);  color: #22c55e; }
+.report-option-btn.windows:hover { border-color: #38bdf8; background: rgba(56,189,248,0.08); color: #38bdf8; }
+.report-option-btn.all:hover    { border-color: #a78bfa; background: rgba(167,139,250,0.08); color: #a78bfa; }
 </style>
 
 <%- include('partials/footer') %>

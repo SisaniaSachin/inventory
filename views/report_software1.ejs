@@ -1,0 +1,214 @@
+<%- include('partials/header') %>
+
+<div class="container-fluid mt-4 pb-5">
+
+    <!-- Report Header -->
+    <div class="report-header mb-4">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h4 class="m-0 text-white">
+                    <i class="bi bi-file-earmark-bar-graph me-2 text-success"></i>
+                    Software Inventory Report
+                    <span class="platform-tag ms-2"><%= platformLabel %></span>
+                </h4>
+                <span class="text-muted small">Generated at <%= generatedAt %></span>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-outline-info btn-sm" onclick="window.print()">
+                    <i class="bi bi-printer"></i> Print
+                </button>
+                <a href="/dashboard" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-arrow-left"></i> Back
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Stats -->
+    <div class="d-flex gap-3 mb-4">
+        <div class="stat-glass-card">
+            <span class="label">UNIQUE SOFTWARE</span>
+            <span class="count"><%= report.length %></span>
+        </div>
+        <div class="stat-glass-card success">
+            <span class="label">TOTAL ENTRIES</span>
+            <span class="count"><%= report.reduce((acc, r) => acc + r.machine_count, 0) %></span>
+        </div>
+    </div>
+
+    <!-- Search -->
+    <div class="mb-3">
+        <div class="search-box" style="max-width: 350px;">
+            <i class="bi bi-search search-icon"></i>
+            <input type="text" id="reportSearch" class="search-input" placeholder="Filter by software or machine..." oninput="filterReport(this.value)" />
+        </div>
+    </div>
+
+    <!-- Report Table -->
+    <div class="table-responsive">
+        <table class="table table-dark table-hover custom-table" id="reportTable">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Software Name</th>
+                    <th>Version</th>
+                    <th>Install Date</th>
+                    <th>Machine Count</th>
+                    <th>Installed On</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% report.forEach((r, i) => { %>
+                <tr>
+                    <td class="text-white align-middle"><%= i + 1 %></td>
+                    <td class="fw-bold text-white align-middle"><%= r.name %></td>
+                    <td class="text-info align-middle"><%= r.version || '-' %></td>
+                    <td class="text-muted align-middle small"><%= r.install_date ? new Date(r.install_date).toLocaleDateString() : '-' %></td>
+                    <td class="align-middle">
+                        <span class="machine-count-badge"><%= r.machine_count %></span>
+                    </td>
+                    <td class="align-middle small text-secondary align-middle"><%= r.machines %></td>
+                </tr>
+                <% }) %>
+            </tbody>
+        </table>
+    </div>
+
+    <div id="noResults" class="no-results d-none">
+        <i class="bi bi-search fs-1 mb-3 text-muted"></i>
+        <p class="text-muted">No software matched your filter.</p>
+    </div>
+
+</div>
+
+<script>
+    function filterReport(value) {
+        const query = value.toLowerCase();
+        const rows = document.querySelectorAll('#reportTable tbody tr');
+        let visible = 0;
+
+        rows.forEach(row => {
+            const match = row.innerText.toLowerCase().includes(query);
+            row.style.display = match ? '' : 'none';
+            if (match) visible++;
+        });
+
+        document.getElementById('noResults').classList.toggle('d-none', visible > 0);
+    }
+</script>
+
+<style>
+    @media print {
+        .btn, .search-box, nav, footer { display: none !important; }
+        body { background: #fff !important; color: #000 !important; }
+        .custom-table { border: 1px solid #ccc !important; }
+        .custom-table td, .custom-table th { color: #000 !important; border: 1px solid #ccc !important; }
+    }
+
+    .platform-tag {
+        background: rgba(34, 211, 238, 0.12);
+        color: #22d3ee;
+        border: 1px solid rgba(34, 211, 238, 0.25);
+        padding: 2px 12px;
+        border-radius: 20px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        vertical-align: middle;
+    }
+
+    .report-header {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 14px;
+        padding: 20px 24px;
+    }
+
+    .machine-count-badge {
+        background: rgba(34, 211, 238, 0.15);
+        color: #22d3ee;
+        border: 1px solid rgba(34, 211, 238, 0.3);
+        padding: 3px 12px;
+        border-radius: 20px;
+        font-size: 0.8rem;
+        font-weight: 700;
+    }
+
+    .machines-cell {
+        max-width: 320px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .machines-cell:hover {
+        white-space: normal;
+        overflow: visible;
+    }
+
+    .no-results {
+        text-align: center;
+        padding: 60px 0;
+    }
+
+    .search-box { position: relative; }
+    .search-icon {
+        position: absolute;
+        left: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #64748b;
+        font-size: 0.9rem;
+    }
+    .search-input {
+        width: 100%;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+        padding: 10px 16px 10px 38px;
+        color: #e2e8f0;
+        font-size: 0.875rem;
+        outline: none;
+        transition: 0.2s;
+    }
+    .search-input::placeholder { color: #475569; }
+    .search-input:focus {
+        border-color: #22d3ee;
+        box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.1);
+        background: rgba(255, 255, 255, 0.08);
+    }
+
+    .stat-glass-card {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        padding: 15px;
+        border-radius: 12px;
+        display: flex;
+        flex-direction: column;
+    }
+    .stat-glass-card.success { border-left: 4px solid #22c55e; }
+    .stat-glass-card .label { font-size: 0.7rem; color: #94a3b8; font-weight: 700; letter-spacing: 1px; }
+    .stat-glass-card .count { font-size: 1.8rem; font-weight: 800; color: #fff; }
+
+    .custom-table {
+        background: rgba(15, 23, 42, 0.6);
+        backdrop-filter: blur(10px);
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .custom-table thead {
+        background: rgba(255, 255, 255, 0.05);
+        color: #94a3b8;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+    }
+    .custom-table td {
+        padding: 0.85rem 1rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        vertical-align: middle;
+    }
+</style>
+
+<%- include('partials/footer') %>

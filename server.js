@@ -198,7 +198,64 @@ app.get('/machine/:id', isAuthenticated, async (req, res) => {
 
   res.render('software', { machine, software });
 });
+/* ================= SOFTWARE SEARCH ================= */
+app.get('/search/software', isAuthenticated, async (req, res) => {
+  const query = req.query.q || '';
+  if (!query.trim()) return res.redirect('/dashboard');
 
+  const [machines] = await db.query(`
+    SELECT DISTINCT m.*, 
+           GROUP_CONCAT(s.name ORDER BY s.name SEPARATOR ', ') as matched_software
+    FROM machines m
+    JOIN software s ON s.machine_id = m.id
+    WHERE s.name LIKE ?
+    GROUP BY m.id
+    ORDER BY m.hostname
+  `, [`%${query}%`]);
+
+  res.render('machines', {
+    machines,
+    currentVersion: null,
+    currentInterval: null,
+    searchQuery: query,
+    isSearchResult: true
+  });
+});
+/* ================= SOFTWARE REPORT ================= */
+app.get('/report/software', isAuthenticated, async (req, res) => {
+  const platform = req.query.platform || 'all';
+
+  let platformFilter = '';
+  let platformLabel = 'All Platforms';
+
+  if (platform === 'linux') {
+    platformFilter = "AND LOWER(m.os) LIKE '%linux%'";
+    platformLabel = 'Linux';
+  } else if (platform === 'windows') {
+    platformFilter = "AND LOWER(m.os) LIKE '%windows%'";
+    platformLabel = 'Microsoft Windows';
+  }
+
+  const [rows] = await db.query(`
+    SELECT 
+      s.name,
+      s.version,
+      s.install_date,
+      COUNT(DISTINCT s.machine_id) as machine_count,
+      GROUP_CONCAT(DISTINCT m.hostname ORDER BY m.hostname SEPARATOR ', ') as machines
+    FROM software s
+    JOIN machines m ON m.id = s.machine_id
+    WHERE 1=1 ${platformFilter}
+    GROUP BY s.name, s.version, s.install_date
+    ORDER BY s.name, s.version
+  `);
+
+  res.render('report_software', {
+    report: rows,
+    generatedAt: new Date().toLocaleString(),
+    platformLabel
+  });
+});
 /* ================================================================
    SOFTWARE GROUPS (Canonical Names)
 ================================================================ */

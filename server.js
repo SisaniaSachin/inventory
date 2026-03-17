@@ -148,7 +148,7 @@ app.get('/machine/:id', isAuthenticated, async (req, res) => {
   const [[machine]] = await db.query("SELECT hostname FROM machines WHERE id = ?", [machineId]);
 
   const [software] = await db.query(
-    "SELECT name, version, publisher FROM software WHERE machine_id=? ORDER BY name",
+    "SELECT name, version, publisher, install_date FROM software WHERE machine_id=? ORDER BY name",
     [machineId]
   );
 
@@ -158,7 +158,9 @@ app.get('/machine/:id', isAuthenticated, async (req, res) => {
   mappings.forEach(m => {
     canonicalMap[m.member_name.toLowerCase()] = m.canonical_name.toLowerCase();
   });
-
+// const resolveKey = (name) => {
+//   return canonicalMap[name.toLowerCase()] || name.toLowerCase();
+// };
   // Resolve key: Level 1 = DB mapping, Level 2 = auto-normalize
   const resolveKey = (name) => {
     // Level 1: exact match from software_groups table
@@ -391,6 +393,7 @@ app.get('/agent_linux/download/:filename', (req, res) => {
 
 app.post('/agent/report', async (req, res) => {
   const {
+    machine_uuid,
     hostname,
     ip,
     os,
@@ -413,45 +416,55 @@ app.post('/agent/report', async (req, res) => {
   try {
     await conn.beginTransaction();
 
-    await conn.query(
-      `INSERT INTO machines (
-        hostname,
-        ip_address,
-        os,
-        ram,
-        disk,
-        last_seen,
-        c_used_gb,
-        c_total_gb,
-        d_used_gb,
-        d_total_gb,
-        disk_serial
-      )
-      VALUES (?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        ip_address = VALUES(ip_address),
-        os = VALUES(os),
-        ram = VALUES(ram),
-        disk = VALUES(disk),
-        last_seen = NOW(),
-        c_used_gb = VALUES(c_used_gb),
-        c_total_gb = VALUES(c_total_gb),
-        d_used_gb = VALUES(d_used_gb),
-        d_total_gb = VALUES(d_total_gb),
-        disk_serial = VALUES(disk_serial)`,
-      [
-        hostname,
-        ip,
-        os,
-        ram,
-        disk,
-        c_used_gb,
-        c_total_gb,
-        d_used_gb,
-        d_total_gb,
-        disk_serial
-      ]
-    );
+   await conn.query(
+  `INSERT INTO machines (
+    machine_uuid,
+    hostname,
+    ip_address,
+    os,
+    ram,
+    disk,
+    last_seen,
+    c_used_gb,
+    c_total_gb,
+    d_used_gb,
+    d_total_gb,
+    disk_serial
+  )
+  VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?)
+  ON DUPLICATE KEY UPDATE
+    machine_uuid  = VALUES(machine_uuid),
+    hostname    = VALUES(hostname),
+    ip_address  = VALUES(ip_address),
+    os          = VALUES(os),
+    ram         = VALUES(ram),
+    disk        = VALUES(disk),
+    last_seen   = NOW(),
+    c_used_gb   = VALUES(c_used_gb),
+    c_total_gb  = VALUES(c_total_gb),
+    d_used_gb   = VALUES(d_used_gb),
+    d_total_gb  = VALUES(d_total_gb),
+    disk_serial = VALUES(disk_serial),
+    hw_changed  = IF(
+      VALUES(ram)         != ram OR
+      VALUES(disk)        != disk OR
+      VALUES(disk_serial) != disk_serial,
+      1, 0
+    )`,
+  [
+    machine_uuid,  // ← new
+    hostname,
+    ip,
+    os,
+    ram,
+    disk,
+    c_used_gb,
+    c_total_gb,
+    d_used_gb,
+    d_total_gb,
+    disk_serial
+  ]
+);
 
     const [[machine]] = await conn.query(
       "SELECT id FROM machines WHERE hostname=?",
@@ -475,11 +488,12 @@ app.post('/agent/report', async (req, res) => {
         s.name,
         s.version,
         s.publisher,
-        s.hash
+        s.hash,
+        s.install_date || null
       ]);
 
       await conn.query(
-        "INSERT INTO software (machine_id, name, version, publisher, hash) VALUES ?",
+        "INSERT INTO software (machine_id, name, version, publisher, hash, install_date) VALUES ?",
         [values]
       );
     }

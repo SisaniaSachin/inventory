@@ -39,6 +39,7 @@
         <tr>
           <th>PUBLISHER</th>
           <th>SOFTWARE NAME</th>
+          <th>INSTALL DATE</th>
           <th>INSTALLED</th>
           <th>LATEST S/w<br><small>(Available in office N/w)</small></th>
           <th class="text-center">STATUS</th>
@@ -72,6 +73,7 @@
             return {
               publisher:       best.publisher,
               name:            best.name,
+              installDate:  best.install_date || null,
               bestVersion:     best.version,
               latest:          best.latest,
               status:          best.status,
@@ -100,6 +102,14 @@
                 </span>
               <% } %>
             </td>
+            <!-- Install Date -->
+            <td class="align-middle font-monospace">
+              <% if (row.installDate) { %>
+                <span class="version-badge version-current"><%= row.installDate %></span>
+              <% } else { %>
+                <span style="color:#475569; font-size:0.75rem;">—</span>
+              <% } %>
+              </td>
 
             <!-- Installed Version -->
             <td class="align-middle font-monospace">

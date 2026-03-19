@@ -54,7 +54,7 @@ app.use(session({
 
 /* ================= DB ================= */
 const db = mysql.createPool({
-  host: '192.168.6.189',
+  host: '192.168.4.10',
   user: 'inv_user',
   password: 'StrongPassword@123',
   database: 'invantory',

@@ -71,19 +71,36 @@
             <div class="col-xl-4 col-md-6">
                 <div class="node-card">
                     <div class="node-header">
-                        <div class="node-title">
-                            <div class="pulse-indicator <%= statusClass %>"></div>
-                            <h5 class="m-0"><%= m.hostname %></h5>
-        <% 
-            const isNew = m.created_at && (new Date() - new Date(m.created_at)) < 24 * 60 * 60 * 1000;
-        %>
+    <div class="node-title">
+        <div class="pulse-indicator <%= statusClass %>"></div>
+        <h5 class="m-0"><%= m.hostname %></h5>
+        <% const isNew = m.created_at && (new Date() - new Date(m.created_at)) < 24 * 60 * 60 * 1000; %>
         <% if (isNew) { %>
             <span class="new-badge">NEW</span>
         <% } %>
+    </div>
 
-                        </div>
-                        <span class="os-tag"><%= m.os %></span>
-                    </div>
+    <% 
+        let cardUsers = [];
+        try {
+            cardUsers = typeof m.logged_in_users === 'string' 
+                ? JSON.parse(m.logged_in_users || '[]') 
+                : (m.logged_in_users || []);
+        } catch(e) { cardUsers = []; }
+        const cardUserNames = cardUsers.map(function(u){ return u.username; }).join(', ');
+    %>
+
+    <% if (cardUsers.length) { %>
+        <span class="user-tag" title="<%= cardUserNames %>">
+            <i class="bi bi-person-fill me-1"></i><%= cardUserNames %>
+        </span>
+    <% } else { %>
+        <span class="user-tag" style="color:#475569; border-color:rgba(255,255,255,0.05);">
+            <i class="bi bi-person me-1"></i>—
+        </span>
+    <% } %>
+
+</div>
 
                     <div class="node-body">
                         <div class="info-row">
@@ -93,6 +110,13 @@
                         <div class="info-row">
     <span class="info-label">BIOS SERIAL</span>
     <span class="info-value text-info"><%= m.disk_serial || 'N/A' %></span>
+</div>  <div class="info-row">
+    <span class="info-label">os</span>
+    <span class="info-value  small text-truncate" 
+          style="max-width: 160px; display:inline-block;" 
+          title="<%= m.os %>">
+        <%= m.os %>
+    </span>
 </div>
                         <div class="info-row">
                             <span class="info-label">LAST SYNC</span>
@@ -130,6 +154,7 @@
                 <tr>
                     <th>Status</th>
                     <th>Hostname</th>
+                    <th>Logged In</th>
                     <th>IP Address</th>
                     <th>OS Version</th>
                     <th>BIOS Serial</th>
@@ -153,6 +178,21 @@
     <%= m.hostname %>
     <% const isNew = m.created_at && (new Date() - new Date(m.created_at)) < 24 * 60 * 60 * 1000; %>
     <% if (isNew) { %><span class="new-badge ms-1">NEW</span><% } %>
+</td>
+<td class="align-middle small">
+    <% 
+        const tusers = typeof m.logged_in_users === 'string'
+            ? JSON.parse(m.logged_in_users || '[]')
+            : (m.logged_in_users || []);
+        if (tusers.length) {
+            tusers.forEach(u => { 
+    %>
+        <span class="user-badge user-<%= u.type %>">
+            <i class="bi bi-person-fill"></i> <%= u.username %>
+        </span>
+    <% }) } else { %>
+        <span class="text-muted">—</span>
+    <% } %>
 </td>
                         <td class="align-middle text-info"><%= m.ip_address %></td>
                         <td class="align-middle"><span class="os-tag"><%= m.os %></span></td>
@@ -249,6 +289,18 @@ function closeReportModal(force) {
 </script>
 
 <style>
+    .user-tag {
+    background: rgba(34, 211, 238, 0.08);
+    border: 1px solid rgba(34, 211, 238, 0.2);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.7rem;
+    color: #22d3ee;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
     .search-box {
         position: relative;
     }

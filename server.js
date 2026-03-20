@@ -49,6 +49,7 @@ app.use(session({
   secret: 'inventory-secret-key',
   resave: false,
   saveUninitialized: false,
+  rolling: true, 
   cookie: { maxAge: 60 * 60 * 1000 }
 }));
 
@@ -461,7 +462,8 @@ app.post('/agent/report', async (req, res) => {
     d_used_gb,
     d_total_gb,
     disk_serial,
-    software
+    software,
+    logged_in_users
   } = req.body;
 
   if (!hostname || !Array.isArray(software)) {
@@ -473,58 +475,61 @@ app.post('/agent/report', async (req, res) => {
   try {
     await conn.beginTransaction();
 
-   await conn.query(
-  `INSERT INTO machines (
-    machine_uuid,
-    hostname,
-    ip_address,
-    os,
-    ram,
-    disk,
-    last_seen,
-    c_used_gb,
-    c_total_gb,
-    d_used_gb,
-    d_total_gb,
-    disk_serial
-  )
-  VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?)
-  ON DUPLICATE KEY UPDATE
-    machine_uuid  = VALUES(machine_uuid),
-    hostname    = VALUES(hostname),
-    ip_address  = VALUES(ip_address),
-    os          = VALUES(os),
-    ram         = VALUES(ram),
-    disk        = VALUES(disk),
-    last_seen   = NOW(),
-    c_used_gb   = VALUES(c_used_gb),
-    c_total_gb  = VALUES(c_total_gb),
-    d_used_gb   = VALUES(d_used_gb),
-    d_total_gb  = VALUES(d_total_gb),
-    disk_serial = VALUES(disk_serial),
-    hw_changed  = IF(
-      VALUES(ram)         != ram OR
-      VALUES(disk)        != disk OR
-      VALUES(disk_serial) != disk_serial,
-      1, 0
-    )`,
-  [
-    machine_uuid,  // ← new
-    hostname,
-    ip,
-    os,
-    ram,
-    disk,
-    c_used_gb,
-    c_total_gb,
-    d_used_gb,
-    d_total_gb,
-    disk_serial
-  ]
-);
+    await conn.query(
+      `INSERT INTO machines (
+        machine_uuid,
+        hostname,
+        ip_address,
+        os,
+        ram,
+        disk,
+        last_seen,
+        c_used_gb,
+        c_total_gb,
+        d_used_gb,
+        d_total_gb,
+        disk_serial,
+        logged_in_users
+      )
+      VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        machine_uuid    = VALUES(machine_uuid),
+        hostname        = VALUES(hostname),
+        ip_address      = VALUES(ip_address),
+        os              = VALUES(os),
+        ram             = VALUES(ram),
+        disk            = VALUES(disk),
+        last_seen       = NOW(),
+        c_used_gb       = VALUES(c_used_gb),
+        c_total_gb      = VALUES(c_total_gb),
+        d_used_gb       = VALUES(d_used_gb),
+        d_total_gb      = VALUES(d_total_gb),
+        disk_serial     = VALUES(disk_serial),
+        logged_in_users = VALUES(logged_in_users),
+        hw_changed = IF(
+          VALUES(ram)         != ram OR
+          VALUES(disk)        != disk OR
+          VALUES(disk_serial) != disk_serial,
+          1, 0
+        )`,
+      [
+        machine_uuid,
+        hostname,
+        ip,
+        os,
+        ram,
+        disk,
+        c_used_gb,
+        c_total_gb,
+        d_used_gb,
+        d_total_gb,
+        disk_serial,
+        logged_in_users ? JSON.stringify(logged_in_users) : null
+      ]
+    );
 
     const [[machine]] = await conn.query(
-      "SELECT id FROM machines WHERE hostname=?",
+      "SELECT id FROM machines WHERE hostname = ?",
       [hostname]
     );
 
@@ -535,19 +540,19 @@ app.post('/agent/report', async (req, res) => {
     const machineId = machine.id;
 
     await conn.query(
-      "DELETE FROM software WHERE machine_id=?",
+      "DELETE FROM software WHERE machine_id = ?",
       [machineId]
     );
 
     if (software.length) {
       const values = software.map(s => [
-        machineId,
-        s.name,
-        s.version,
-        s.publisher,
-        s.hash,
-        s.install_date || null
-      ]);
+  machineId,
+  s.name,
+  s.version,
+  s.publisher,
+  s.hash,
+  s.install_date ? s.install_date.replace(/\r\n|\r|\n/g, '|').split('|')[0].trim().substring(0, 50) : null
+]);
 
       await conn.query(
         "INSERT INTO software (machine_id, name, version, publisher, hash, install_date) VALUES ?",

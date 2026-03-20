@@ -55,7 +55,7 @@ app.use(session({
 
 /* ================= DB ================= */
 const db = mysql.createPool({
-  host: '192.168.4.10',
+  host: '192.168.6.189',
   user: 'inv_user',
   password: 'StrongPassword@123',
   database: 'invantory',
@@ -310,16 +310,33 @@ app.post('/admin/software-groups/delete-canonical', isAuthenticated, async (req,
 app.get('/machine/:id/history', isAuthenticated, async (req, res) => {
   const machineId = req.params.id;
   const [[machine]] = await db.query(
-    "SELECT hostname, ip_address, os, ram, disk, last_seen, c_used_gb, c_total_gb, d_used_gb, d_total_gb, disk_serial FROM machines WHERE id = ?",
+    `SELECT hostname, ip_address, os, ram, disk, last_seen,
+            c_used_gb, c_total_gb, d_used_gb, d_total_gb,
+            disk_serial, network_info, all_disks, cpu_info, gpu_info
+     FROM machines WHERE id = ?`,
     [machineId]
   );
+
+  // Safe JSON parse helper
+  const safeParseJSON = (val) => {
+    if (!val) return [];
+    if (typeof val === 'object') return val; // MySQL already parsed it
+    try { return JSON.parse(val); } 
+    catch (e) { return []; }
+  };
+
+  machine.network_info = safeParseJSON(machine.network_info);
+  machine.all_disks    = safeParseJSON(machine.all_disks);
+  machine.cpu_info     = safeParseJSON(machine.cpu_info);
+  machine.gpu_info     = safeParseJSON(machine.gpu_info);
+
   const [history] = await db.query(
     "SELECT * FROM hardware_history WHERE machine_id=? ORDER BY change_date DESC",
     [machineId]
   );
+
   res.render('hw_history', { machine, history });
 });
-
 /* ================= HARDWARE LOGS ================= */
 app.get('/hardware-logs', async (req, res) => {
   try {
@@ -463,7 +480,11 @@ app.post('/agent/report', async (req, res) => {
     d_total_gb,
     disk_serial,
     software,
-    logged_in_users
+    logged_in_users,
+    network_info,    // ← new
+    all_disks,       // ← new
+    cpu_info,         // ← new
+    gpu_info        // ← new
   } = req.body;
 
   if (!hostname || !Array.isArray(software)) {
@@ -489,9 +510,13 @@ app.post('/agent/report', async (req, res) => {
         d_used_gb,
         d_total_gb,
         disk_serial,
-        logged_in_users
+        logged_in_users,
+        network_info,
+        all_disks,
+        cpu_info,
+        gpu_info
       )
-      VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         machine_uuid    = VALUES(machine_uuid),
         hostname        = VALUES(hostname),
@@ -506,6 +531,10 @@ app.post('/agent/report', async (req, res) => {
         d_total_gb      = VALUES(d_total_gb),
         disk_serial     = VALUES(disk_serial),
         logged_in_users = VALUES(logged_in_users),
+        network_info    = VALUES(network_info),
+        all_disks       = VALUES(all_disks),
+        cpu_info        = VALUES(cpu_info),
+        gpu_info        = VALUES(gpu_info),
         hw_changed = IF(
           VALUES(ram)         != ram OR
           VALUES(disk)        != disk OR
@@ -513,7 +542,7 @@ app.post('/agent/report', async (req, res) => {
           1, 0
         )`,
       [
-        machine_uuid,
+        machine_uuid,   // ← missing tha
         hostname,
         ip,
         os,
@@ -524,7 +553,11 @@ app.post('/agent/report', async (req, res) => {
         d_used_gb,
         d_total_gb,
         disk_serial,
-        logged_in_users ? JSON.stringify(logged_in_users) : null
+        logged_in_users ? JSON.stringify(logged_in_users) : null,
+        network_info    ? JSON.stringify(network_info)    : null,
+        all_disks       ? JSON.stringify(all_disks)       : null,
+        cpu_info        ? JSON.stringify(cpu_info)        : null,
+        gpu_info        ? JSON.stringify(gpu_info)        : null
       ]
     );
 
@@ -546,13 +579,13 @@ app.post('/agent/report', async (req, res) => {
 
     if (software.length) {
       const values = software.map(s => [
-  machineId,
-  s.name,
-  s.version,
-  s.publisher,
-  s.hash,
-  s.install_date ? s.install_date.replace(/\r\n|\r|\n/g, '|').split('|')[0].trim().substring(0, 50) : null
-]);
+        machineId,
+        s.name,
+        s.version,
+        s.publisher,
+        s.hash,
+        s.install_date ? s.install_date.replace(/\r\n|\r|\n/g, '|').split('|')[0].trim().substring(0, 50) : null
+      ]);
 
       await conn.query(
         "INSERT INTO software (machine_id, name, version, publisher, hash, install_date) VALUES ?",
@@ -571,7 +604,6 @@ app.post('/agent/report', async (req, res) => {
     conn.release();
   }
 });
-
 /* ================= START ================= */
 app.listen(3000, '0.0.0.0', () => {
   console.log('✅ Inventory server running on port 3000');

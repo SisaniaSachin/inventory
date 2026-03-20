@@ -1,46 +1,257 @@
 <%- include('partials/header') %>
 
 <div class="container mt-4 pb-5">
+
+    <!-- ── Header ── -->
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
-            <h3 class="text-white mb-0">Hardware History</h3>
-            <span class="text-info font-monospace small"><%= machine.hostname %> // NODE_LOGS</span>
+            <h3 class="text-white mb-0">Hardware Details</h3>
+            <span class="text-info font-monospace small"><%= machine.hostname %> // NODE_HARDWARE</span>
         </div>
         <a href="/" class="node-btn px-4" style="width: auto;">
             <i class="bi bi-arrow-left"></i> DASHBOARD
         </a>
     </div>
 
-    <div class="stat-glass-card mb-5">
-    <div class="row align-items-center py-2 text-center text-md-start">
-        <div class="col-md-2 border-end-glass">
-            <span class="label">IP ADDRESS</span>
-            <span class="count-sm text-info"><%= machine.ip_address %></span>
-        </div>
-        <div class="col-md-2 border-end-glass">
-            <span class="label">SERIAL NUMBER</span>
-            <span class="count-sm small text-uppercase" style="font-size: 0.9rem;"><%= machine.disk_serial || 'UNKNOWN' %></span>
-        </div>
-        <div class="col-md-2 border-end-glass">
-            <span class="label">C: DRIVE</span>
-            <span class="count-sm text-warning"><%= machine.c_used_gb %> / <%= machine.c_total_gb %> GB</span>
-        </div>
-        <div class="col-md-2 border-end-glass">
-            <span class="label">D: DRIVE</span>
-            <span class="count-sm text-warning"><%= machine.d_used_gb || '0' %> / <%= machine.d_total_gb || '0' %> GB</span>
-        </div>
-        <div class="col-md-2 border-end-glass">
-            <span class="label">TOTAL RAM</span>
-            <span class="count-sm"><%= machine.ram || 'N/A' %></span>
-        </div>
-        <div class="col-md-2">
-            <span class="label">LAST VERIFIED</span>
-            <span class="info-value small d-block"><%= machine.last_seen ? machine.last_seen.toLocaleString() : 'Never' %></span>
+    <!-- ── Top Summary Bar ── -->
+    <div class="stat-glass-card mb-4">
+        <div class="row align-items-center py-2 text-center text-md-start g-0">
+            <div class="col-md-2 border-end-glass py-2">
+                <span class="label">IP ADDRESS</span>
+                <span class="count-sm text-info"><%= machine.ip_address %></span>
+            </div>
+            <div class="col-md-2 border-end-glass py-2">
+                <span class="label">BIOS SERIAL</span>
+                <span class="count-sm small text-uppercase"><%= machine.disk_serial || 'UNKNOWN' %></span>
+            </div>
+            <div class="col-md-2 border-end-glass py-2">
+                <span class="label">TOTAL RAM</span>
+                <span class="count-sm text-success"><%= machine.ram || 'N/A' %></span>
+            </div>
+            <div class="col-md-2 border-end-glass py-2">
+                <span class="label">C: DRIVE</span>
+                <span class="count-sm text-warning"><%= machine.c_used_gb %> / <%= machine.c_total_gb %> GB</span>
+            </div>
+            <div class="col-md-2 border-end-glass py-2">
+                <span class="label">D: DRIVE</span>
+                <span class="count-sm text-warning"><%= machine.d_used_gb || '0' %> / <%= machine.d_total_gb || '0' %> GB</span>
+            </div>
+            <div class="col-md-2 py-2">
+                <span class="label">LAST VERIFIED</span>
+                <span class="info-value small d-block"><%= machine.last_seen ? machine.last_seen.toLocaleString() : 'Never' %></span>
+            </div>
         </div>
     </div>
-</div>
 
-    <h5 class="text-white mb-4"><i class="bi bi-clock-history me-2"></i>Audit Trail</h5>
+    <!-- ── Row 1: CPU | GPU ── -->
+    <div class="row g-4 mb-4">
+
+        <!-- CPU -->
+        <div class="col-lg-6">
+            <div class="hw-section-card h-100">
+                <div class="hw-section-header">
+                    <i class="bi bi-cpu-fill text-info"></i>
+                    <span>PROCESSOR</span>
+                    <% const cpus = machine.cpu_info || []; %>
+                    <span class="hw-count-badge"><%= cpus.length %> CPU<%= cpus.length !== 1 ? 's' : '' %></span>
+                </div>
+                <% if (cpus.length === 0) { %>
+                    <div class="hw-empty">No CPU data available</div>
+                <% } else { %>
+                    <% cpus.forEach(function(cpu, i) { %>
+                        <div class="hw-item <%= i < cpus.length - 1 ? 'hw-item-border' : '' %>">
+                            <div class="hw-item-title">
+                                <i class="bi bi-motherboard text-muted me-2"></i><%= cpu.name %>
+                            </div>
+                            <div class="hw-specs-grid">
+                                <div class="hw-spec">
+                                    <span class="spec-label">CORES</span>
+                                    <span class="spec-value text-info"><%= cpu.cores || 'N/A' %></span>
+                                </div>
+                                <div class="hw-spec">
+                                    <span class="spec-label">THREADS</span>
+                                    <span class="spec-value text-info"><%= cpu.threads || 'N/A' %></span>
+                                </div>
+                                <div class="hw-spec">
+                                    <span class="spec-label">MAX SPEED</span>
+                                    <span class="spec-value text-warning"><%= cpu.max_speed_mhz ? cpu.max_speed_mhz + ' MHz' : 'N/A' %></span>
+                                </div>
+                                <div class="hw-spec">
+                                    <span class="spec-label">SOCKET</span>
+                                    <span class="spec-value"><%= cpu.socket || 'N/A' %></span>
+                                </div>
+                                <div class="hw-spec">
+                                    <span class="spec-label">MANUFACTURER</span>
+                                    <span class="spec-value"><%= cpu.manufacturer || 'N/A' %></span>
+                                </div>
+                            </div>
+                        </div>
+                    <% }) %>
+                <% } %>
+            </div>
+        </div>
+
+        <!-- GPU -->
+        <div class="col-lg-6">
+            <div class="hw-section-card h-100">
+                <div class="hw-section-header">
+                    <i class="bi bi-gpu-card text-purple"></i>
+                    <span>GRAPHICS</span>
+                    <% const gpus = machine.gpu_info || []; %>
+                    <span class="hw-count-badge"><%= gpus.length %> GPU<%= gpus.length !== 1 ? 's' : '' %></span>
+                </div>
+                <% if (gpus.length === 0) { %>
+                    <div class="hw-empty">No GPU data available</div>
+                <% } else { %>
+                    <% gpus.forEach(function(gpu, i) { %>
+                        <div class="hw-item <%= i < gpus.length - 1 ? 'hw-item-border' : '' %>">
+                            <div class="hw-item-title">
+                                <i class="bi bi-display text-muted me-2"></i><%= gpu.name %>
+                            </div>
+                            <div class="hw-specs-grid">
+                                <div class="hw-spec">
+                                    <span class="spec-label">VRAM</span>
+                                    <span class="spec-value text-info"><%= gpu.ram_mb ? gpu.ram_mb + ' MB' : 'N/A' %></span>
+                                </div>
+                                <div class="hw-spec">
+                                    <span class="spec-label">RESOLUTION</span>
+                                    <span class="spec-value text-warning"><%= gpu.resolution || 'N/A' %></span>
+                                </div>
+                                <div class="hw-spec">
+                                    <span class="spec-label">STATUS</span>
+                                    <span class="spec-value <%= gpu.status === 'OK' ? 'text-success' : 'text-danger' %>">
+                                        <%= gpu.status || 'N/A' %>
+                                    </span>
+                                </div>
+                                <div class="hw-spec" style="grid-column: 1/-1;">
+                                    <span class="spec-label">DRIVER</span>
+                                    <span class="spec-value text-muted small"><%= gpu.driver_version || 'N/A' %></span>
+                                </div>
+                            </div>
+                        </div>
+                    <% }) %>
+                <% } %>
+            </div>
+        </div>
+
+    </div><!-- end Row 1 -->
+
+    <!-- ── Row 2: Disk | Network ── -->
+    <div class="row g-4 mb-4">
+
+        <!-- Storage -->
+        <div class="col-lg-6">
+            <div class="hw-section-card h-100">
+                <div class="hw-section-header">
+                    <i class="bi bi-device-hdd-fill text-warning"></i>
+                    <span>STORAGE DEVICES</span>
+                    <% const allDisks = machine.all_disks || []; %>
+                    <span class="hw-count-badge"><%= allDisks.length %> Disk<%= allDisks.length !== 1 ? 's' : '' %></span>
+                </div>
+                <% if (allDisks.length === 0) { %>
+                    <div class="hw-empty">No disk data available</div>
+                <% } else { %>
+                    <div class="p-3 d-flex flex-column gap-3">
+                        <% allDisks.forEach(function(disk) { %>
+                            <div class="disk-card">
+                                <div class="disk-header">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <i class="bi bi-device-hdd text-warning"></i>
+                                        <span class="disk-model"><%= disk.model || 'Unknown Disk' %></span>
+                                    </div>
+                                    <span class="disk-size-badge"><%= disk.size_gb %> GB</span>
+                                </div>
+                                <div class="disk-serial-row">
+                                    <span class="spec-label">SERIAL</span>
+                                    <span class="font-monospace text-muted small"><%= disk.serial || 'N/A' %></span>
+                                </div>
+                                <% if (disk.partitions && disk.partitions.length > 0) { %>
+                                    <div class="partitions-list">
+                                        <% disk.partitions.forEach(function(part) { %>
+                                            <div class="partition-item">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <span class="part-letter"><%= part.letter %></span>
+                                                        <% if (part.label) { %><span class="text-muted small"><%= part.label %></span><% } %>
+                                                        <span class="part-fs"><%= part.fs %></span>
+                                                    </div>
+                                                    <span class="part-usage-text">
+                                                        <span class="text-white"><%= part.used_gb %></span>
+                                                        <span class="text-muted"> / <%= part.total_gb %> GB</span>
+                                                    </span>
+                                                </div>
+                                                <div class="part-progress-track">
+                                                    <div class="part-progress-fill <%= part.percent > 85 ? 'fill-danger' : part.percent > 60 ? 'fill-warning' : 'fill-safe' %>"
+                                                         style="width: <%= part.percent %>%"></div>
+                                                </div>
+                                                <div class="d-flex justify-content-between mt-1">
+                                                    <span class="text-muted" style="font-size:0.68rem;">Free: <%= part.free_gb %> GB</span>
+                                                    <span style="font-size:0.68rem; color:<%= part.percent > 85 ? '#f87171' : part.percent > 60 ? '#fbbf24' : '#4ade80' %>">
+                                                        <%= part.percent %>%
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        <% }) %>
+                                    </div>
+                                <% } else { %>
+                                    <div class="hw-empty">No partitions found</div>
+                                <% } %>
+                            </div>
+                        <% }) %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+
+        <!-- Network -->
+        <div class="col-lg-6">
+            <div class="hw-section-card h-100">
+                <div class="hw-section-header">
+                    <i class="bi bi-diagram-3-fill text-success"></i>
+                    <span>NETWORK INTERFACES</span>
+                    <% const networks = machine.network_info || []; %>
+                    <span class="hw-count-badge"><%= networks.length %> NIC<%= networks.length !== 1 ? 's' : '' %></span>
+                </div>
+                <% if (networks.length === 0) { %>
+                    <div class="hw-empty">No network data available</div>
+                <% } else { %>
+                    <% networks.forEach(function(nic, i) { %>
+                        <div class="hw-item <%= i < networks.length - 1 ? 'hw-item-border' : '' %>">
+                            <div class="hw-item-title d-flex align-items-center gap-2">
+                                <span class="nic-status-dot <%= nic.is_up ? 'nic-up' : 'nic-down' %>"></span>
+                                <span><%= nic.name %></span>
+                                <span class="ms-auto nic-status-tag <%= nic.is_up ? 'tag-up' : 'tag-down' %>">
+                                    <%= nic.is_up ? 'UP' : 'DOWN' %>
+                                </span>
+                            </div>
+                            <div class="hw-specs-grid">
+                                <div class="hw-spec hw-spec-wide">
+                                    <span class="spec-label">MAC ADDRESS</span>
+                                    <span class="spec-value font-monospace text-warning"><%= nic.mac || 'N/A' %></span>
+                                </div>
+                                <div class="hw-spec hw-spec-wide">
+                                    <span class="spec-label">IPv4</span>
+                                    <span class="spec-value text-info"><%= nic.ipv4 || '—' %></span>
+                                </div>
+                                <% if (nic.ipv6) { %>
+                                <div class="hw-spec" style="grid-column:1/-1;">
+                                    <span class="spec-label">IPv6</span>
+                                    <span class="spec-value text-muted small"><%= nic.ipv6 %></span>
+                                </div>
+                                <% } %>
+                            </div>
+                        </div>
+                    <% }) %>
+                <% } %>
+            </div>
+        </div>
+
+    </div><!-- end Row 2 -->
+
+    <!-- ── Audit Trail ── -->
+    <h5 class="text-white mb-3">
+        <i class="bi bi-clock-history me-2"></i>Audit Trail
+    </h5>
 
     <% if (history.length === 0) { %>
         <div class="no-change-alert">
@@ -63,39 +274,26 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <% history.forEach(log => { %>
+                    <% history.forEach(function(log) { %>
                         <% if (log.old_ram !== log.new_ram) { %>
                             <tr>
-                                <td class="align-middle font-monospace small text-muted">
-                                    <%= log.change_date.toLocaleString() %>
-                                </td>
-                                <td class="align-middle">
-                                    <span class="badge-hw hw-ram">RAM</span>
-                                </td>
+                                <td class="align-middle font-monospace small text-muted"><%= log.change_date.toLocaleString() %></td>
+                                <td class="align-middle"><span class="badge-hw hw-ram">RAM</span></td>
                                 <td class="align-middle text-muted"><%= log.old_ram %></td>
                                 <td class="align-middle text-white fw-bold"><%= log.new_ram %></td>
                                 <td class="align-middle text-center">
-                                    <span class="delta-indicator increase">
-                                        <i class="bi bi-arrow-up-right-circle-fill"></i> MODIFIED
-                                    </span>
+                                    <span class="delta-indicator increase"><i class="bi bi-arrow-up-right-circle-fill"></i> MODIFIED</span>
                                 </td>
                             </tr>
                         <% } %>
-
                         <% if (log.old_disk !== log.new_disk) { %>
                             <tr>
-                                <td class="align-middle font-monospace small text-muted">
-                                    <%= log.change_date.toLocaleString() %>
-                                </td>
-                                <td class="align-middle">
-                                    <span class="badge-hw hw-disk">DISK</span>
-                                </td>
+                                <td class="align-middle font-monospace small text-muted"><%= log.change_date.toLocaleString() %></td>
+                                <td class="align-middle"><span class="badge-hw hw-disk">DISK</span></td>
                                 <td class="align-middle text-muted"><%= log.old_disk %></td>
                                 <td class="align-middle text-white fw-bold"><%= log.new_disk %></td>
                                 <td class="align-middle text-center">
-                                    <span class="delta-indicator increase">
-                                        <i class="bi bi-arrow-up-right-circle-fill"></i> MODIFIED
-                                    </span>
+                                    <span class="delta-indicator increase"><i class="bi bi-arrow-up-right-circle-fill"></i> MODIFIED</span>
                                 </td>
                             </tr>
                         <% } %>
@@ -104,66 +302,89 @@
             </table>
         </div>
     <% } %>
+
 </div>
 
 <style>
-    /* Reuse stat-glass-card from dashboard */
-    .border-end-glass { border-right: 1px solid rgba(255, 255, 255, 0.1); }
-    .count-sm { font-size: 1.2rem; font-weight: 700; color: #fff; display: block; }
+    .border-end-glass { border-right: 1px solid rgba(255,255,255,0.1); }
+    .count-sm { font-size: 1.1rem; font-weight: 700; color: #fff; display: block; }
+    .text-purple { color: #a78bfa; }
 
-    /* Custom History Table */
-    .custom-history-table {
-        background: rgba(15, 23, 42, 0.4);
-        border: 1px solid rgba(255, 255, 255, 0.05);
-        border-radius: 12px;
+    .hw-section-card {
+        background: rgba(15,23,42,0.6);
+        border: 1px solid rgba(255,255,255,0.07);
+        border-radius: 16px;
         overflow: hidden;
     }
-    .custom-history-table thead th {
-        background: rgba(255, 255, 255, 0.02);
-        color: #64748b;
-        font-size: 0.7rem;
-        letter-spacing: 1px;
-        padding: 15px;
-        border: none;
-    }
-    .custom-history-table td {
-        padding: 16px;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.03);
-    }
-
-    /* HW Badges */
-    .badge-hw {
-        padding: 4px 10px;
-        border-radius: 6px;
-        font-size: 0.7rem;
-        font-weight: 800;
-    }
-    .hw-ram { background: rgba(34, 211, 238, 0.1); color: #22d3ee; }
-    .hw-disk { background: rgba(251, 191, 36, 0.1); color: #fbbf24; }
-
-    /* Delta Indicators */
-    .delta-indicator {
-        font-size: 0.7rem;
-        font-weight: 700;
-        letter-spacing: 0.5px;
-    }
-    .delta-indicator.increase { color: #4ade80; text-shadow: 0 0 10px rgba(74, 222, 128, 0.3); }
-
-    /* No Change Alert */
-    .no-change-alert {
-        background: rgba(34, 197, 94, 0.05);
-        border: 1px dashed rgba(34, 197, 94, 0.3);
-        color: #4ade80;
-        padding: 20px;
-        border-radius: 15px;
+    .hw-section-header {
         display: flex;
         align-items: center;
-        gap: 15px;
+        gap: 10px;
+        padding: 14px 20px;
+        background: rgba(255,255,255,0.03);
+        border-bottom: 1px solid rgba(255,255,255,0.06);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        color: #94a3b8;
+        text-transform: uppercase;
     }
+    .hw-count-badge {
+        margin-left: auto;
+        background: rgba(255,255,255,0.06);
+        border: 1px solid rgba(255,255,255,0.1);
+        padding: 2px 10px;
+        border-radius: 20px;
+        font-size: 0.68rem;
+        color: #64748b;
+    }
+    .hw-empty { padding: 20px; text-align: center; color: #334155; font-size: 0.8rem; }
+    .hw-item { padding: 16px 20px; }
+    .hw-item-border { border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .hw-item-title { font-size: 0.85rem; font-weight: 600; color: #e2e8f0; margin-bottom: 12px; }
 
-    /* Mobile adjustments */
+    .hw-specs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .hw-spec { display: flex; flex-direction: column; gap: 3px; }
+    .spec-label { font-size: 0.62rem; font-weight: 700; letter-spacing: 1px; color: #475569; text-transform: uppercase; }
+    .spec-value { font-size: 0.82rem; color: #cbd5e1; }
+
+    .nic-status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .nic-up   { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+    .nic-down { background: #f87171; box-shadow: 0 0 6px #f87171; }
+    .nic-status-tag { font-size: 0.65rem; font-weight: 800; letter-spacing: 1px; padding: 2px 8px; border-radius: 4px; }
+    .tag-up   { background: rgba(34,197,94,0.1);  color: #22c55e; }
+    .tag-down { background: rgba(248,113,113,0.1); color: #f87171; }
+
+    .disk-card { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; overflow: hidden; }
+    .disk-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: rgba(251,191,36,0.04); border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .disk-model { font-size: 0.82rem; font-weight: 600; color: #e2e8f0; }
+    .disk-size-badge { background: rgba(251,191,36,0.1); color: #fbbf24; font-size: 0.7rem; font-weight: 700; padding: 2px 10px; border-radius: 6px; }
+    .disk-serial-row { display: flex; gap: 12px; align-items: center; padding: 8px 16px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+
+    .partitions-list { padding: 12px 16px; display: flex; flex-direction: column; gap: 14px; }
+    .part-letter { background: rgba(34,211,238,0.1); color: #22d3ee; font-size: 0.72rem; font-weight: 800; padding: 1px 8px; border-radius: 4px; font-family: monospace; }
+    .part-fs { background: rgba(255,255,255,0.05); color: #64748b; font-size: 0.65rem; padding: 1px 6px; border-radius: 4px; }
+    .part-usage-text { font-size: 0.78rem; }
+    .part-progress-track { height: 5px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden; }
+    .part-progress-fill { height: 100%; border-radius: 3px; transition: width 0.5s ease; }
+    .fill-safe    { background: linear-gradient(90deg, #22c55e, #4ade80); }
+    .fill-warning { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+    .fill-danger  { background: linear-gradient(90deg, #dc2626, #f87171); }
+
+    .custom-history-table { background: rgba(15,23,42,0.4); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; overflow: hidden; }
+    .custom-history-table thead th { background: rgba(255,255,255,0.02); color: #64748b; font-size: 0.7rem; letter-spacing: 1px; padding: 15px; border: none; }
+    .custom-history-table td { padding: 16px; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .badge-hw { padding: 4px 10px; border-radius: 6px; font-size: 0.7rem; font-weight: 800; }
+    .hw-ram  { background: rgba(34,211,238,0.1); color: #22d3ee; }
+    .hw-disk { background: rgba(251,191,36,0.1); color: #fbbf24; }
+    .delta-indicator { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.5px; }
+    .delta-indicator.increase { color: #4ade80; text-shadow: 0 0 10px rgba(74,222,128,0.3); }
+
+    .no-change-alert { background: rgba(34,197,94,0.05); border: 1px dashed rgba(34,197,94,0.3); color: #4ade80; padding: 20px; border-radius: 15px; display: flex; align-items: center; gap: 15px; }
+
     @media (max-width: 768px) {
-        .border-end-glass { border-right: none; border-bottom: 1px solid rgba(255, 255, 255, 0.1); margin-bottom: 10px; padding-bottom: 10px; }
+        .border-end-glass { border-right: none; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 10px; padding-bottom: 10px; }
+        .hw-specs-grid { grid-template-columns: repeat(2, 1fr); }
     }
 </style>
 

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+
+  <Product
+    Id="*"
+    Name="Agent Installer"
+    Language="1033"
+    Version="1.0.0"
+    Manufacturer="Interra Systems Pvt Ltd"
+    UpgradeCode="e66cd096-5a45-41d2-b48d-9fdfbac1ecfd">
+
+    <Package
+      InstallerVersion="500"
+      Compressed="yes"
+      InstallScope="perMachine" />
+
+    <!-- Embed CAB inside MSI (Fix for cab1.cab issue) -->
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- INSTALL DIRECTORY -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFilesFolder">
+        <Directory Id="INSTALLFOLDER" Name="AgentInstaller">
+          
+          <Component Id="BatchComponent" Guid="*">
+            <File
+              Id="InstallerBat"
+              Name="installer.bat"
+              Source="installer.bat"
+              KeyPath="yes" />
+          </Component>
+
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <!-- FEATURE -->
+    <Feature Id="MainFeature" Title="Agent Installer" Level="1">
+      <ComponentRef Id="BatchComponent" />
+    </Feature>
+
+    <!-- CUSTOM ACTION -->
+    <CustomAction
+      Id="RunInstallerBat"
+      Directory="INSTALLFOLDER"
+      ExeCommand="cmd.exe /c installer.bat"
+      Execute="deferred"
+      Impersonate="no"
+      Return="check" />
+
+    <!-- SEQUENCE -->
+    <InstallExecuteSequence>
+      <Custom Action="RunInstallerBat" After="InstallFiles">NOT Installed</Custom>
+    </InstallExecuteSequence>
+
+  </Product>
+
+</Wix>

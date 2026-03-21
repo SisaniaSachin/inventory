@@ -1,0 +1,18 @@
+[Unit]
+Description=System Agent Updater
+Documentation=https://192.168.4.56
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/opt/system-agent/python3 /opt/system-agent/agent_updater.py
+Restart=on-failure
+RestartSec=30
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=system-agent-updater
+
+[Install]
+WantedBy=multi-user.target

@@ -2,3 +2,6 @@ ALTER TABLE machines ADD COLUMN cpu_info     JSON DEFAULT NULL;
 ALTER TABLE machines ADD COLUMN network_info JSON DEFAULT NULL;
 ALTER TABLE machines ADD COLUMN all_disks    JSON DEFAULT NULL;
 ALTER TABLE machines ADD COLUMN gpu_info JSON DEFAULT NULL;
+ALTER TABLE machines ADD COLUMN first_seen DATETIME NULL;
+UPDATE machines SET first_seen = last_seen WHERE first_seen IS NULL;
+ALTER TABLE machines ADD COLUMN is_new TINYINT(1) NOT NULL DEFAULT 0;

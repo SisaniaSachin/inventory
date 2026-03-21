@@ -133,14 +133,27 @@ app.get('/', (req, res) => {
 
 /* ================= DASHBOARD ================= */
 app.get('/dashboard', isAuthenticated, async (req, res) => {
-  const [machines] = await db.query("SELECT * FROM machines ORDER BY last_seen DESC");
   const [[settings]] = await db.query("SELECT * FROM settings WHERE id = 1");
+
+  const [newMachines] = await db.query(
+    "SELECT * FROM machines WHERE is_new = 1 ORDER BY first_seen DESC"
+  );
+
+  const [machines] = await db.query(
+    "SELECT * FROM machines WHERE is_new = 0 ORDER BY last_seen DESC"
+  );
 
   res.render('machines', {
     machines,
+    newMachines,
     currentVersion: settings.agent_version,
     currentInterval: settings.check_interval
   });
+});
+
+app.post('/machine/:id/dismiss-new', isAuthenticated, async (req, res) => {
+  await db.query("UPDATE machines SET is_new = 0 WHERE id = ?", [req.params.id]);
+  res.json({ ok: true });
 });
 
 /* ================= MACHINE SOFTWARE ================= */
@@ -497,50 +510,37 @@ app.post('/agent/report', async (req, res) => {
     await conn.beginTransaction();
 
     await conn.query(
-      `INSERT INTO machines (
-        machine_uuid,
-        hostname,
-        ip_address,
-        os,
-        ram,
-        disk,
-        last_seen,
-        c_used_gb,
-        c_total_gb,
-        d_used_gb,
-        d_total_gb,
-        disk_serial,
-        logged_in_users,
-        network_info,
-        all_disks,
-        cpu_info,
-        gpu_info
-      )
-      VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        machine_uuid    = VALUES(machine_uuid),
-        hostname        = VALUES(hostname),
-        ip_address      = VALUES(ip_address),
-        os              = VALUES(os),
-        ram             = VALUES(ram),
-        disk            = VALUES(disk),
-        last_seen       = NOW(),
-        c_used_gb       = VALUES(c_used_gb),
-        c_total_gb      = VALUES(c_total_gb),
-        d_used_gb       = VALUES(d_used_gb),
-        d_total_gb      = VALUES(d_total_gb),
-        disk_serial     = VALUES(disk_serial),
-        logged_in_users = VALUES(logged_in_users),
-        network_info    = VALUES(network_info),
-        all_disks       = VALUES(all_disks),
-        cpu_info        = VALUES(cpu_info),
-        gpu_info        = VALUES(gpu_info),
-        hw_changed = IF(
-          VALUES(ram)         != ram OR
-          VALUES(disk)        != disk OR
-          VALUES(disk_serial) != disk_serial,
-          1, 0
-        )`,
+  `INSERT INTO machines (
+    machine_uuid, hostname, ip_address, os, ram, disk, last_seen,
+    c_used_gb, c_total_gb, d_used_gb, d_total_gb, disk_serial,
+    logged_in_users, network_info, all_disks, cpu_info, gpu_info,
+    first_seen, is_new
+  )
+  VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 1)
+  ON DUPLICATE KEY UPDATE
+    hostname        = VALUES(hostname),
+    ip_address      = VALUES(ip_address),
+    os              = VALUES(os),
+    ram             = VALUES(ram),
+    disk            = VALUES(disk),
+    last_seen       = NOW(),
+    c_used_gb       = VALUES(c_used_gb),
+    c_total_gb      = VALUES(c_total_gb),
+    d_used_gb       = VALUES(d_used_gb),
+    d_total_gb      = VALUES(d_total_gb),
+    disk_serial     = VALUES(disk_serial),
+    logged_in_users = VALUES(logged_in_users),
+    network_info    = VALUES(network_info),
+    all_disks       = VALUES(all_disks),
+    cpu_info        = VALUES(cpu_info),
+    gpu_info        = VALUES(gpu_info),
+    hw_changed = IF(
+      VALUES(ram) != ram OR VALUES(disk) != disk OR VALUES(disk_serial) != disk_serial,
+      1, 0
+    )
+    -- is_new and first_seen are intentionally NOT here,
+
+    -- first_seen intentionally NOT updated`,
       [
         machine_uuid,   // ← missing tha
         hostname,

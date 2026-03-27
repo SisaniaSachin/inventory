@@ -1,0 +1,66 @@
+📦 Inventory Management & Monitoring System
+
+This project is a server-client based inventory system that collects and manages machine/software information from client systems.
+
+🚀 Installation & Setup
+🔧 Clone the Repository
+git clone https://github.com/SisaniaSachin/inventory.git
+cd softwareinv
+📦 Install Dependencies
+npm install
+▶️ Start Server
+Option 1: Normal Start
+node server.js
+Option 2: Using PM2 (Recommended for production)
+pm2 start server.js -i 4
+🌐 Access Server
+
+Server will run on:
+
+http://<your-machine-ip>:3000
+Example:
+http://192.168.1.1:3000
+🗄️ Database Setup
+Go to the raw folder
+You will find the SQL file (inv.sql)
+Import into MySQL / MariaDB:
+mysql -u root -p db_name < inv.sql
+⚙️ Agent Setup (Client Data Collector)
+
+Location:
+
+raw/v5/agent.py
+Steps:
+Open agent.py
+Update the server IP as per your setup
+Convert it into .exe (using pyinstaller or similar tools)
+
+Example:
+
+pyinstaller --onefile agent.py
+⬆️ Upload Agent
+
+Once .exe is created, upload it via:
+
+http://<server-ip>:3000/admin
+💻 Client Side Setup
+Open browser on client machine:
+http://<server-ip>:3000/login
+Download installer based on OS:
+Windows
+Rocky Linux
+Ubuntu
+Install the agent on client machine
+🔄 What Happens Next?
+Agent collects system information
+Sends data to server automatically
+Server stores and displays data
+📡 Data Flow
+Client Machine → Agent → Server (Node.js) → Database
+⚠️ Notes
+Ensure port 3000 is open
+Server IP must be reachable from client machines
+Database must be configured properly before running server
+❤️ Author
+
+Sachin Sisania

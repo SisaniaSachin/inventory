@@ -479,29 +479,38 @@ app.get('/machine/:id/history', isAuthenticated, async (req, res) => {
   const [[machine]] = await db.query(
     `SELECT hostname, ip_address, os, ram, disk, last_seen,
             c_used_gb, c_total_gb, d_used_gb, d_total_gb,
-            disk_serial, network_info, all_disks, cpu_info, gpu_info
+            disk_serial, network_info, all_disks, cpu_info, gpu_info, bitlocker_info
      FROM machines WHERE id = ?`,
     [machineId]
   );
-
-  // Safe JSON parse helper
+ 
+  // Safe JSON parse helper (arrays)
   const safeParseJSON = (val) => {
     if (!val) return [];
     if (typeof val === 'object') return val; // MySQL already parsed it
-    try { return JSON.parse(val); } 
+    try { return JSON.parse(val); }
     catch (e) { return []; }
   };
-
-  machine.network_info = safeParseJSON(machine.network_info);
-  machine.all_disks    = safeParseJSON(machine.all_disks);
-  machine.cpu_info     = safeParseJSON(machine.cpu_info);
-  machine.gpu_info     = safeParseJSON(machine.gpu_info);
-
+ 
+  // Safe JSON parse helper (objects, e.g. bitlocker_info: { "C:": "status", ... })
+  const safeParseJSONObject = (val) => {
+    if (!val) return {};
+    if (typeof val === 'object') return val;
+    try { return JSON.parse(val); }
+    catch (e) { return {}; }
+  };
+ 
+  machine.network_info    = safeParseJSON(machine.network_info);
+  machine.all_disks       = safeParseJSON(machine.all_disks);
+  machine.cpu_info        = safeParseJSON(machine.cpu_info);
+  machine.gpu_info        = safeParseJSON(machine.gpu_info);
+  machine.bitlocker_info  = safeParseJSONObject(machine.bitlocker_info);
+ 
   const [history] = await db.query(
     "SELECT * FROM hardware_history WHERE machine_id=? ORDER BY change_date DESC",
     [machineId]
   );
-
+ 
   res.render('hw_history', { machine, history });
 });
 /* ================= HARDWARE LOGS ================= */
@@ -651,7 +660,8 @@ app.post('/agent/report', async (req, res) => {
     network_info,    // ← new
     all_disks,       // ← new
     cpu_info,         // ← new
-    gpu_info        // ← new
+    gpu_info,        // ← new
+    bitlocker_info   // ← new
   } = req.body;
 
   if (!hostname || !Array.isArray(software)) {
@@ -667,10 +677,10 @@ app.post('/agent/report', async (req, res) => {
   `INSERT INTO machines (
     machine_uuid, hostname, ip_address, os, ram, disk, last_seen,
     c_used_gb, c_total_gb, d_used_gb, d_total_gb, disk_serial,
-    logged_in_users, network_info, all_disks, cpu_info, gpu_info,
+    logged_in_users, network_info, all_disks, cpu_info, gpu_info,bitlocker_info,
     first_seen, is_new
   )
-  VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 1)
+  VALUES (?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 1)
   ON DUPLICATE KEY UPDATE
     hostname        = VALUES(hostname),
     ip_address      = VALUES(ip_address),
@@ -688,6 +698,7 @@ app.post('/agent/report', async (req, res) => {
     all_disks       = VALUES(all_disks),
     cpu_info        = VALUES(cpu_info),
     gpu_info        = VALUES(gpu_info),
+    bitlocker_info  = VALUES(bitlocker_info),
     hw_changed = IF(
       VALUES(ram) != ram OR VALUES(disk) != disk OR VALUES(disk_serial) != disk_serial,
       1, 0
@@ -711,7 +722,8 @@ app.post('/agent/report', async (req, res) => {
         network_info    ? JSON.stringify(network_info)    : null,
         all_disks       ? JSON.stringify(all_disks)       : null,
         cpu_info        ? JSON.stringify(cpu_info)        : null,
-        gpu_info        ? JSON.stringify(gpu_info)        : null
+        gpu_info        ? JSON.stringify(gpu_info)        : null,
+        bitlocker_info  ? JSON.stringify(bitlocker_info)  : null
       ]
     );
 

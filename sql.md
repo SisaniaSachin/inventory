@@ -111,3 +111,7 @@ CREATE TABLE fav_list_members (
   UNIQUE KEY unique_member (fav_list_id, software_name),
   FOREIGN KEY (fav_list_id) REFERENCES fav_lists(id) ON DELETE CASCADE
 );
+
+ALTER TABLE machines
+  ADD COLUMN bitlocker_info JSON NULL
+  AFTER gpu_info;

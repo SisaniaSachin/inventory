@@ -10,6 +10,8 @@ import time
 import logging
 import subprocess
 import winreg
+import win32com.client
+import string
 
 # ================= CONFIG =================
 SERVER_URL      = "http://10.20.0.206:3000/agent/report"
@@ -195,7 +197,7 @@ def get_gpu_info():
                 "driver_version": (gpu.DriverVersion or '').strip(),
                 "ram_mb":       round(int(gpu.AdapterRAM or 0) / (1024**2)),
                 "resolution":   f"{gpu.CurrentHorizontalResolution or 0}x{gpu.CurrentVerticalResolution or 0}",
-                "status":       (gpu.Status or '').strip()"
+                "status":       (gpu.Status or '').strip()
             })
     except Exception as e:
         logging.warning(f"[GPU] Failed: {e}")
@@ -241,6 +243,70 @@ def get_all_disks():
     except Exception as e:
         logging.warning(f"[DISK] Failed: {e}")
     return disks
+
+
+# ================= BITLOCKER STATUS =================
+def get_available_drives():
+    """Returns a list of available drive letters."""
+    drives = []
+    for letter in string.ascii_uppercase:
+        drive = f"{letter}:\\"
+        if os.path.exists(drive):
+            drives.append(f"{letter}:")
+    return drives
+
+
+def get_bitlocker_status(drive_letter):
+    """
+    Returns the BitLocker protection state of a drive without admin rights.
+    Expected Outputs:
+      0 = Unprotected
+      1 = Protected (Fully Encrypted)
+      2 = Suspended (Protection Off)
+      3, 4, 5 = Encryption/Decryption in progress or locked
+    """
+    # Standardize drive path format for the shell namespace
+    drive_path = f"{drive_letter.upper().strip(':')}:\\"
+
+    try:
+        # Initialize Windows Shell Application COM object
+        shell  = win32com.client.Dispatch("Shell.Application")
+        folder = shell.NameSpace(drive_path)
+
+        if folder is None:
+            return f"Error: Drive {drive_letter} not found or inaccessible."
+
+        # Get the volume property code for BitLocker Protection
+        # Maps to the System.Volume.BitLockerProtection canonical property
+        status_code = folder.Self.ExtendedProperty("System.Volume.BitLockerProtection")
+
+        # Interpret the integer status code returned by Windows
+        status_map = {
+            0: "Unprotected (Off)",
+            1: "Protected (On / Encrypted)",
+            2: "Suspended",
+            3: "On (Locked)",
+            4: "Encryption In Progress",
+            5: "Decryption In Progress"
+        }
+
+        return status_map.get(status_code, f"Unknown Code ({status_code})")
+
+    except Exception as e:
+        logging.warning(f"[BITLOCKER] {drive_letter} failed: {e}")
+        return f"Failed to retrieve status: {str(e)}"
+
+
+def get_bitlocker_info():
+    """Collects BitLocker status for all available drives as a dict."""
+    bitlocker_info = {}
+    try:
+        for drive in get_available_drives():
+            bitlocker_info[drive] = get_bitlocker_status(drive)
+        logging.info(f"[BITLOCKER] Found {len(bitlocker_info)} drive(s)")
+    except Exception as e:
+        logging.warning(f"[BITLOCKER] Failed: {e}")
+    return bitlocker_info
 
 
 # ================= LOGGED IN USERS =================
@@ -372,8 +438,9 @@ def send_report():
     network_info = get_network_info()
     all_disks    = get_all_disks()
     cpu_info     = get_cpu_info()
-    gpu_info = get_gpu_info()
-    
+    gpu_info     = get_gpu_info()
+    bitlocker_info = get_bitlocker_info()
+
     software_list = get_installed_software()
     software_list = [
         s for s in (sanitize_software(s) for s in software_list) if s
@@ -404,7 +471,8 @@ def send_report():
         "network_info":    network_info,
         "all_disks":       all_disks,
         "cpu_info":        cpu_info,
-        "gpu_info":         gpu_info
+        "gpu_info":        gpu_info,
+        "bitlocker_info":  bitlocker_info
     }
 
     try:

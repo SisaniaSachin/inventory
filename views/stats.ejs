@@ -1,0 +1,976 @@
+<%- include('partials/header') %>
+<link rel="stylesheet" href="/machines.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+<div class="container mt-4 pb-5">
+
+  <!-- Header -->
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+      <h3 class="text-white mb-0">
+        <i class="bi bi-bar-chart-line text-info me-2"></i>Interactive Dashboard
+      </h3>
+      <small class="text-info">INVENTORY STATS & ANALYTICS</small>
+    </div>
+    <a href="/dashboard" class="btn btn-outline-secondary btn-sm px-4">
+      <i class="bi bi-arrow-left me-1"></i> Back to Nodes
+    </a>
+  </div>
+
+  <!-- Metric Cards -->
+  <div class="row g-3 mb-4">
+    <div class="col">
+      <div class="stat-glass-card">
+        <span class="label">TOTAL NODES</span>
+        <span class="count"><%= total %></span>
+      </div>
+    </div>
+    <div class="col">
+      <div class="stat-glass-card success">
+        <span class="label">AGENT ONLINE</span>
+        <span class="count"><%= onlineCount %></span>
+      </div>
+    </div>
+    <div class="col">
+      <div class="stat-glass-card warning">
+        <span class="label">AGENT OFFLINE</span>
+        <span class="count"><%= offlineCount %></span>
+      </div>
+    </div>
+    <div class="col">
+      <div class="stat-glass-card" style="border-color:rgba(56,189,248,0.3);">
+        <span class="label">NEW NODES</span>
+        <span class="count" style="color:#38bdf8;"><%= newCount %></span>
+      </div>
+    </div>
+    <div class="col">
+      <div class="stat-glass-card" style="border-color:rgba(168,85,247,0.3);">
+        <span class="label">TOTAL SOFTWARE</span>
+        <span class="count" style="color:#a855f7;"><%= softwareTotal.toLocaleString() %></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts Row 1: OS + Online/Offline -->
+  <div class="row g-4 mb-4">
+    <div class="col-md-6">
+      <div class="chart-panel">
+        <div class="chart-panel-title">
+          <i class="bi bi-pie-chart-fill me-2 text-info"></i>OS BREAKDOWN
+        </div>
+        <div id="osLegend" class="chart-legend mb-3"></div>
+        <div style="position:relative; height:240px;">
+          <canvas id="osChart" role="img" aria-label="Donut chart showing OS distribution across all machines">OS breakdown data.</canvas>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="chart-panel">
+        <div class="chart-panel-title">
+          <i class="bi bi-activity me-2 text-success"></i>AGENT STATUS
+        </div>
+        <div id="onlineLegend" class="chart-legend mb-3"></div>
+        <div style="position:relative; height:240px;">
+          <canvas id="onlineChart" role="img" aria-label="Donut chart showing online vs offline agent count">Online vs offline agents.</canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Software Bar Chart -->
+  <div class="chart-panel mb-4">
+    <div class="chart-panel-title">
+      <i class="bi bi-bar-chart-steps me-2 text-warning"></i>TOP 10 SOFTWARE BY MACHINE COUNT
+    </div>
+    <div style="position:relative; height:<%= Math.max(300, topSoftware.length * 44 + 80) %>px;">
+      <canvas id="softwareChart" role="img" aria-label="Horizontal bar chart of the top 10 most installed software across all machines">Top software by machine count.</canvas>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       SOFTWARE LOOKUP SECTION
+  ══════════════════════════════════════════ -->
+  <div class="chart-panel mb-4">
+    <div class="chart-panel-title">
+      <i class="bi bi-search me-2 text-info"></i>SOFTWARE MACHINE LOOKUP
+    </div>
+
+    <!-- FAV LISTS STRIP -->
+    <div style="margin-bottom:12px;">
+      <div style="font-size:10px;letter-spacing:1px;color:#334155;font-weight:700;margin-bottom:7px;">
+        FAVOURITE LISTS
+      </div>
+      <div id="favStrip" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <span style="font-size:12px;color:#334155;">Loading…</span>
+      </div>
+    </div>
+
+    <!-- Search box -->
+    <div class="d-flex gap-2 mb-2 align-items-center flex-wrap">
+      <div class="search-box" style="max-width:400px; flex:1;">
+        <i class="bi bi-search search-icon"></i>
+        <input type="text" id="swSearchInput" class="search-input"
+          placeholder="Type to filter software list..." oninput="filterDropdown(this.value)" />
+      </div>
+      <button class="btn btn-outline-secondary btn-sm px-3" onclick="clearLookup()" title="Clear all">
+        <i class="bi bi-x-lg me-1"></i>Clear
+      </button>
+    </div>
+
+    <!-- Dropdown list (multi-select style) -->
+    <div id="swDropdown" style="
+        max-height: 200px; overflow-y: auto;
+        background: rgba(10,15,30,0.9);
+        border: 1px solid rgba(255,255,255,0.1);
+        border-radius: 10px;
+        margin-bottom: 12px;
+        padding: 6px 0;">
+      <% allSoftwareNames.forEach(name => { %>
+        <div class="sw-option" data-name="<%= name %>"
+          style="padding: 4px 16px; font-size: 13px; color: #94a3b8;
+                 border-bottom: 1px solid rgba(255,255,255,0.03);
+                 transition: background 0.15s; display:flex; align-items:center;">
+          <span style="flex:1;display:flex;align-items:center;gap:6px;cursor:pointer;padding:4px 0;"
+            onclick="toggleSoftware('<%= name.replace(/'/g, "\\'") %>', this.parentElement)">
+            <i class="bi bi-square me-2 sw-check-icon"></i><%= name %>
+          </span>
+          <div style="position:relative;" class="sw-star-wrap">
+            <button class="sw-star-btn" data-swname="<%= name %>"
+              style="background:none;border:none;color:#e9ebee;cursor:pointer;font-size:14px;padding:4px 8px;line-height:1;">
+              <i class="bi bi-star" style="color:#94a3b8;"></i>
+            </button>
+            <div class="sw-star-menu" style="display:none;position:absolute;right:0;top:100%;z-index:200;
+              background:#0f172a;border:1px solid rgba(255,255,255,0.12);border-radius:10px;
+              padding:6px 0;min-width:180px;"></div>
+          </div>
+        </div>
+      <% }) %>
+    </div>
+
+    <!-- Selected tags -->
+    <div id="swTags" class="d-flex flex-wrap gap-2 mb-3" style="min-height:28px;"></div>
+
+    <!-- Summary + action buttons -->
+    <div id="swSummary" style="display:none;" class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+      <span id="swSummaryBadge" style="font-size:12px; padding:6px 12px; border-radius:8px;
+             background:rgba(56,189,248,0.12); color:#38bdf8;
+             border:1px solid rgba(56,189,248,0.3); display:inline-block;"></span>
+
+      <button onclick="openLicenseModal()" style="
+          background:rgba(168,85,247,0.1); color:#c084fc;
+          border:1px solid rgba(168,85,247,0.3); border-radius:8px;
+          padding:6px 14px; font-size:12px; font-weight:600;
+          cursor:pointer; display:inline-flex; align-items:center; gap:6px;"
+        onmouseover="this.style.background='rgba(168,85,247,0.2)'"
+        onmouseout="this.style.background='rgba(168,85,247,0.1)'">
+        <i class="bi bi-key-fill"></i> Manage Licenses
+      </button>
+
+      <button onclick="exportToExcel()" style="
+          background:rgba(34,197,94,0.1); color:#4ade80;
+          border:1px solid rgba(34,197,94,0.3); border-radius:8px;
+          padding:6px 14px; font-size:12px; font-weight:600;
+          cursor:pointer; display:inline-flex; align-items:center; gap:6px;"
+        onmouseover="this.style.background='rgba(34,197,94,0.2)'"
+        onmouseout="this.style.background='rgba(34,197,94,0.1)'">
+        <i class="bi bi-file-earmark-excel-fill"></i> Export to Excel
+      </button>
+    </div>
+
+    <!-- Chart -->
+    <div id="swChartWrap" style="display:none;">
+      <div id="swLegend" class="chart-legend mb-3"></div>
+      <div style="position:relative;" id="swChartSizer">
+        <canvas id="swVersionChart" role="img" aria-label="Bar chart showing machine count for selected software">Machine count per software.</canvas>
+      </div>
+    </div>
+
+    <!-- Placeholder -->
+    <div id="swPlaceholder" class="text-center py-4" style="color:#475569;">
+      <i class="bi bi-box-seam" style="font-size:2rem;"></i>
+      <p class="mt-2 mb-0 small">Select one or more software above to compare machine counts</p>
+    </div>
+
+  </div>
+
+</div>
+
+<!-- ══════════════════════════════════════════
+     MACHINE NAMES MODAL
+══════════════════════════════════════════ -->
+<div id="machineModal" style="
+    display:none; position:fixed; inset:0; z-index:9999;
+    background:rgba(0,0,0,0.65); backdrop-filter:blur(4px);
+    align-items:center; justify-content:center;">
+  <div style="
+      background:#0f172a; border:1px solid rgba(255,255,255,0.12);
+      border-radius:16px; padding:1.5rem; width:500px; max-width:92vw;
+      max-height:80vh; display:flex; flex-direction:column; gap:10px;">
+
+    <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+      <div>
+        <div id="modalTitle" style="font-size:14px; font-weight:700; color:#e2e8f0;"></div>
+        <div id="modalSub"   style="font-size:12px; color:#94a3b8; margin-top:3px;"></div>
+      </div>
+      <button onclick="closeMachineModal()"
+        style="background:transparent; border:1px solid rgba(255,255,255,0.15);
+               border-radius:8px; color:#94a3b8; padding:4px 12px; cursor:pointer; font-size:13px; flex-shrink:0;">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+
+    <input type="text" id="modalSearch" placeholder="Filter machines..."
+      oninput="filterModalMachines(this.value)"
+      style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1);
+             border-radius:8px; color:#e2e8f0; padding:8px 12px; font-size:13px;
+             width:100%; outline:none; box-sizing:border-box;"/>
+
+    <div id="machineList" style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:6px;"></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     LICENSE MANAGER MODAL
+══════════════════════════════════════════ -->
+<div id="licenseModal" style="
+    display:none; position:fixed; inset:0; z-index:10000;
+    background:rgba(0,0,0,0.7); backdrop-filter:blur(6px);
+    align-items:center; justify-content:center;">
+  <div style="
+      background:#0f172a; border:1px solid rgba(168,85,247,0.25);
+      border-radius:16px; padding:1.5rem; width:620px; max-width:94vw;
+      max-height:88vh; display:flex; flex-direction:column; gap:14px;">
+
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <div style="font-size:14px; font-weight:700; color:#e2e8f0;">
+          <i class="bi bi-key-fill me-2" style="color:#c084fc;"></i>License Manager
+        </div>
+        <div style="font-size:11px; color:#64748b; margin-top:3px; letter-spacing:0.5px;">
+          SET PURCHASED COUNT FOR SELECTED SOFTWARE
+        </div>
+      </div>
+      <button onclick="closeLicenseModal()"
+        style="background:transparent; border:1px solid rgba(255,255,255,0.15);
+               border-radius:8px; color:#94a3b8; padding:4px 12px; cursor:pointer; font-size:13px;">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+
+    <div id="licToast" style="
+        display:none; padding:9px 14px; border-radius:8px; font-size:12px;
+        background:rgba(34,197,94,0.1); color:#4ade80;
+        border:1px solid rgba(34,197,94,0.25);">
+    </div>
+
+    <div id="licRows" style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px;"></div>
+
+    <div style="font-size:11px; color:#334155; border-top:1px solid rgba(255,255,255,0.05); padding-top:10px;">
+      <i class="bi bi-info-circle me-1"></i>
+      Changes are saved individually per row. Installed count is pulled live from your inventory.
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     FAV LIST CREATE MODAL
+══════════════════════════════════════════ -->
+<div id="favListModal" style="
+    display:none; position:fixed; inset:0; z-index:10001;
+    background:rgba(0,0,0,0.65); backdrop-filter:blur(4px);
+    align-items:center; justify-content:center;">
+  <div style="background:#0f172a;border:1px solid rgba(255,255,255,0.12);
+      border-radius:14px;padding:1.5rem;width:360px;max-width:92vw;">
+    <div style="font-size:13px;font-weight:700;color:#e2e8f0;margin-bottom:12px;">
+      <i class="bi bi-star-fill me-2" style="color:#fbbf24;"></i>Create favourite list
+    </div>
+    <input type="text" id="favListModalInput" maxlength="60"
+      placeholder="e.g. Visual Studio, Office, Dev Tools…"
+      style="width:100%;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);
+             border-radius:8px;color:#e2e8f0;padding:9px 12px;font-size:13px;
+             outline:none;margin-bottom:12px;box-sizing:border-box;"/>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button onclick="closeFavListModal()" style="padding:7px 16px;border-radius:8px;font-size:13px;
+        cursor:pointer;border:1px solid rgba(255,255,255,0.1);background:transparent;color:#64748b;">
+        Cancel
+      </button>
+      <button onclick="submitNewFavList()" style="padding:7px 16px;border-radius:8px;font-size:13px;
+        cursor:pointer;border:1px solid rgba(56,189,248,0.3);
+        background:rgba(56,189,248,0.12);color:#38bdf8;font-weight:600;">
+        Create
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     STYLES
+══════════════════════════════════════════ -->
+<style>
+  .chart-panel {
+    background: rgba(15,23,42,0.7);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    padding: 1.25rem 1.5rem;
+    backdrop-filter: blur(10px);
+  }
+  .chart-panel-title {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: #94a3b8;
+    margin-bottom: 1rem;
+  }
+  .chart-legend { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; color:#94a3b8; }
+  .chart-legend span { display:flex; align-items:center; gap:5px; }
+  .legend-dot { width:10px; height:10px; border-radius:2px; flex-shrink:0; }
+
+  /* Search */
+  .search-box { position:relative; }
+  .search-icon { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:#475569; font-size:13px; }
+  .search-input {
+    background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1);
+    border-radius:8px; color:#e2e8f0; padding:7px 12px 7px 32px; font-size:13px; outline:none; width:100%;
+  }
+  .search-input:focus { border-color:rgba(56,189,248,0.4); }
+
+  /* License rows */
+  .lic-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 10px; transition: border-color 0.2s;
+  }
+  .lic-row:hover { border-color: rgba(168,85,247,0.2); }
+  .lic-sw-name { flex: 1; font-size: 13px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lic-input {
+    width: 80px; text-align: center;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 7px; color: #e2e8f0; padding: 6px 8px; font-size: 13px; outline: none;
+    transition: border-color 0.2s;
+  }
+  .lic-input:focus { border-color: rgba(168,85,247,0.5); }
+  .lic-save-btn {
+    padding: 6px 14px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    background: rgba(168,85,247,0.12); color: #c084fc;
+    border: 1px solid rgba(168,85,247,0.3); cursor: pointer;
+    white-space: nowrap; transition: background 0.15s;
+  }
+  .lic-save-btn:hover { background: rgba(168,85,247,0.25); }
+  .lic-save-btn.saved { background: rgba(34,197,94,0.1); color: #4ade80; border-color: rgba(34,197,94,0.3); }
+  .lic-badge-purchased {
+    font-size: 11px; padding: 2px 8px; border-radius: 5px;
+    background: rgba(168,85,247,0.1); color: #c084fc;
+    border: 1px solid rgba(168,85,247,0.2); white-space: nowrap;
+  }
+  .lic-badge-installed {
+    font-size: 11px; padding: 2px 8px; border-radius: 5px;
+    background: rgba(56,189,248,0.1); color: #38bdf8;
+    border: 1px solid rgba(56,189,248,0.2); white-space: nowrap;
+  }
+
+  /* Fav list chips */
+  .fav-chip {
+    display:inline-flex; align-items:center; gap:6px; padding:5px 12px;
+    border-radius:20px; font-size:12px; font-weight:600; cursor:pointer;
+    border:1px solid rgba(251,191,36,0.25); background:rgba(251,191,36,0.06);
+    color:#94a3b8; transition:all .15s; user-select:none;
+  }
+  .fav-chip:hover { border-color:rgba(251,191,36,0.45); color:#fbbf24; }
+  .fav-chip.fav-active { background:rgba(251,191,36,0.14); border-color:rgba(251,191,36,0.5); color:#fbbf24; }
+  .new-fav-btn {
+    padding:5px 11px; border-radius:20px; font-size:12px; cursor:pointer;
+    border:1px dashed rgba(255,255,255,0.12); background:transparent; color:#475569;
+    display:inline-flex; align-items:center; gap:4px; transition:all .15s;
+  }
+  .new-fav-btn:hover { border-color:rgba(56,189,248,0.35); color:#38bdf8; }
+
+  /* Star menu items */
+  .sw-star-menu-item {
+    display:flex; align-items:center; gap:8px; padding:7px 14px;
+    font-size:12px; color:#94a3b8; cursor:pointer; transition:background .12s;
+  }
+  .sw-star-menu-item:hover { background:rgba(255,255,255,0.06); color:#e2e8f0; }
+  .sw-star-menu-item.in-list { color:#fbbf24; }
+</style>
+
+<!-- ══════════════════════════════════════════
+     DATA FROM SERVER
+══════════════════════════════════════════ -->
+<script>
+  <%
+    const osMap = {};
+    machines.forEach(m => {
+      let key = 'Other';
+      const o = (m.os || '').toLowerCase();
+      if (o.includes('windows 11'))      key = 'Windows 11';
+      else if (o.includes('windows 10')) key = 'Windows 10';
+      else if (o.includes('windows'))    key = 'Windows (other)';
+      else if (o.includes('linux') || o.includes('ubuntu') || o.includes('debian') || o.includes('centos') || o.includes('rhel') || o.includes('fedora')) key = 'Linux';
+      osMap[key] = (osMap[key] || 0) + 1;
+    });
+    const today  = new Date().toDateString();
+    const online  = machines.filter(m => m.last_seen && new Date(m.last_seen).toDateString() === today).length;
+    const offline = machines.length - online;
+  %>
+  const OS_LABELS     = <%- JSON.stringify(Object.keys(osMap)) %>;
+  const OS_DATA       = <%- JSON.stringify(Object.values(osMap)) %>;
+  const ONLINE        = <%= online %>;
+  const OFFLINE       = <%= offline %>;
+  const SW_LABELS     = <%- JSON.stringify(topSoftware.map(s => s.name)) %>;
+  const SW_DATA       = <%- JSON.stringify(topSoftware.map(s => s.count)) %>;
+  const SW_VERSION_MAP = <%- JSON.stringify(swVersionMap) %>;
+  const SW_MACHINE_MAP = <%- JSON.stringify(swMachineMap) %>;
+  const LICENSE_MAP   = <%- JSON.stringify(licenseMap) %>;
+</script>
+
+<!-- ══════════════════════════════════════════
+     CHART.JS
+══════════════════════════════════════════ -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+  const gridColor  = 'rgba(255,255,255,0.07)';
+  const labelColor = '#94a3b8';
+  const OS_COLORS  = ['#378ADD','#1D9E75','#D85A30','#7F77DD','#888780','#BA7517','#D4537E'];
+  const VER_COLORS = ['#378ADD','#1D9E75','#D85A30','#7F77DD','#BA7517','#D4537E','#888780'];
+
+  /* ── OS Donut ── */
+  const osMeta = OS_LABELS.map((lbl, i) => ({
+    label: lbl, color: OS_COLORS[i % OS_COLORS.length],
+    pct: Math.round(OS_DATA[i] / OS_DATA.reduce((a,b)=>a+b,0) * 100)
+  }));
+  const osLegendEl = document.getElementById('osLegend');
+  osMeta.forEach(m => {
+    osLegendEl.innerHTML += `<span><span class="legend-dot" style="background:${m.color};"></span>${m.label} — ${m.pct}%</span>`;
+  });
+  new Chart(document.getElementById('osChart'), {
+    type: 'doughnut',
+    data: { labels: OS_LABELS, datasets: [{ data: OS_DATA, backgroundColor: OS_COLORS.slice(0, OS_LABELS.length), borderWidth: 0, hoverOffset: 8 }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '68%',
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed} machines` } } } }
+  });
+
+  /* ── Online/Offline Donut ── */
+  const onlinePct  = Math.round(ONLINE / (ONLINE + OFFLINE) * 100);
+  const offlinePct = 100 - onlinePct;
+  document.getElementById('onlineLegend').innerHTML =
+    `<span><span class="legend-dot" style="background:#22c55e;"></span>Online — ${onlinePct}% (${ONLINE})</span>` +
+    `<span><span class="legend-dot" style="background:#f59e0b;"></span>Offline — ${offlinePct}% (${OFFLINE})</span>`;
+  new Chart(document.getElementById('onlineChart'), {
+    type: 'doughnut',
+    data: { labels: ['Online','Offline'], datasets: [{ data: [ONLINE, OFFLINE], backgroundColor: ['#22c55e','#f59e0b'], borderWidth: 0, hoverOffset: 8 }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '68%',
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed} machines` } } } }
+  });
+
+  /* ── Top Software Bar ── */
+  new Chart(document.getElementById('softwareChart'), {
+    type: 'bar',
+    data: { labels: SW_LABELS, datasets: [{ label: 'Machines', data: SW_DATA, backgroundColor: '#378ADD', borderRadius: 4, borderSkipped: false }] },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ` ${Math.round(ctx.parsed.x)} machines` } } },
+      scales: {
+        x: { grid: { color: gridColor }, ticks: { color: labelColor, callback: v => Math.round(v) } },
+        y: { grid: { display: false }, ticks: { color: labelColor, font: { size: 12 }, autoSkip: false } }
+      }
+    }
+  });
+</script>
+
+<!-- ══════════════════════════════════════════
+     SOFTWARE LOOKUP + FAVOURITE LISTS
+══════════════════════════════════════════ -->
+<script>
+  /* ─── shared state ─── */
+  let swChart          = null;
+  let selectedSoftware = [];
+  let favLists         = [];
+  let activeFavListId  = null;
+  let _pendingAddName  = null;
+  const licenseCache   = Object.assign({}, LICENSE_MAP);
+
+  /* ─────────────────────────────────────────
+     DROPDOWN HOVER
+  ───────────────────────────────────────── */
+  document.querySelectorAll('.sw-option').forEach(el => {
+    el.addEventListener('mouseover', () => { if (!el.classList.contains('sw-selected')) el.style.background = 'rgba(255,255,255,0.05)'; });
+    el.addEventListener('mouseout',  () => { if (!el.classList.contains('sw-selected')) el.style.background = ''; });
+  });
+
+  /* ─────────────────────────────────────────
+     FILTER / SELECT / TAGS / CHART
+  ───────────────────────────────────────── */
+  function filterDropdown(q) {
+    const val = q.trim().toLowerCase();
+    document.querySelectorAll('.sw-option').forEach(el => {
+      el.style.display = el.dataset.name.toLowerCase().includes(val) ? '' : 'none';
+    });
+  }
+
+  function toggleSoftware(name, el) {
+    const idx = selectedSoftware.indexOf(name);
+    if (idx === -1) {
+      selectedSoftware.push(name);
+      el.classList.add('sw-selected');
+      el.style.background = 'rgba(56,189,248,0.1)';
+      el.style.color = '#38bdf8';
+      el.querySelector('.sw-check-icon').className = 'bi bi-check-square-fill me-2 sw-check-icon';
+    } else {
+      selectedSoftware.splice(idx, 1);
+      el.classList.remove('sw-selected');
+      el.style.background = '';
+      el.style.color = '#94a3b8';
+      el.querySelector('.sw-check-icon').className = 'bi bi-square me-2 sw-check-icon';
+    }
+    renderTags();
+    renderChart();
+  }
+
+  function renderTags() {
+    document.getElementById('swTags').innerHTML = selectedSoftware.map(name =>
+      `<span style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;
+              border-radius:20px;font-size:12px;background:rgba(56,189,248,0.12);
+              color:#38bdf8;border:1px solid rgba(56,189,248,0.3);">
+        ${name}
+        <i class="bi bi-x" style="cursor:pointer;" onclick="removeTag('${name.replace(/'/g,"\\'")}')"></i>
+      </span>`
+    ).join('');
+  }
+
+  function removeTag(name) {
+    const el = document.querySelector(`.sw-option[data-name="${CSS.escape(name)}"]`);
+    if (el) toggleSoftware(name, el);
+  }
+
+  function renderChart() {
+    document.getElementById('swPlaceholder').style.display = selectedSoftware.length ? 'none' : 'block';
+    document.getElementById('swChartWrap').style.display   = selectedSoftware.length ? 'block' : 'none';
+    document.getElementById('swSummary').style.display     = selectedSoftware.length ? 'flex' : 'none';
+
+    if (!selectedSoftware.length) {
+      if (swChart) { swChart.destroy(); swChart = null; }
+      return;
+    }
+
+    const labels = selectedSoftware;
+    const data   = selectedSoftware.map(name => {
+      const versions = SW_VERSION_MAP[name] || [];
+      return versions.reduce((a, v) => a + v.count, 0);
+    });
+
+    document.getElementById('swSummaryBadge').innerHTML =
+      `<i class="bi bi-layers me-2"></i><strong>${selectedSoftware.length}</strong> software selected &nbsp;·&nbsp; comparing machine counts`;
+
+    document.getElementById('swLegend').innerHTML = labels.map((lbl, i) =>
+      `<span><span class="legend-dot" style="background:${VER_COLORS[i % VER_COLORS.length]};"></span>${lbl} — ${data[i]} machine${data[i] !== 1 ? 's' : ''}</span>`
+    ).join('');
+
+    const h = Math.max(200, labels.length * 48 + 80);
+    document.getElementById('swChartSizer').style.height = h + 'px';
+
+    if (swChart) { swChart.destroy(); swChart = null; }
+
+    swChart = new Chart(document.getElementById('swVersionChart'), {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{ label: 'Machines', data, backgroundColor: labels.map((_, i) => VER_COLORS[i % VER_COLORS.length]), borderRadius: 4, borderSkipped: false }]
+      },
+      options: {
+        indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: ctx => ` ${Math.round(ctx.parsed.x)} machine${ctx.parsed.x !== 1 ? 's' : ''} — click to view` } }
+        },
+        scales: {
+          x: { grid: { color: gridColor }, ticks: { color: labelColor, callback: v => Math.round(v), stepSize: 1 } },
+          y: { grid: { display: false }, ticks: { color: labelColor, font: { size: 12 }, autoSkip: false } }
+        },
+        onClick(evt, elements) {
+          if (!elements.length) return;
+          const swName   = labels[elements[0].index];
+          const machines = SW_MACHINE_MAP[swName] || [];
+          openMachineModal(swName, machines);
+        }
+      }
+    });
+    document.getElementById('swVersionChart').style.cursor = 'pointer';
+  }
+
+  function clearLookup() {
+    selectedSoftware = [];
+    activeFavListId  = null;
+    document.getElementById('swSearchInput').value = '';
+    document.querySelectorAll('.sw-option').forEach(el => {
+      el.classList.remove('sw-selected');
+      el.style.background = '';
+      el.style.color = '#94a3b8';
+      el.style.display = '';
+      el.querySelector('.sw-check-icon').className = 'bi bi-square me-2 sw-check-icon';
+    });
+    renderTags();
+    renderChart();
+    renderFavStrip();
+  }
+
+  /* ─────────────────────────────────────────
+     MACHINE MODAL
+  ───────────────────────────────────────── */
+  let _modalMachines = [];
+
+  function openMachineModal(swName, machines) {
+    _modalMachines = machines;
+    document.getElementById('modalTitle').textContent = swName;
+    document.getElementById('modalSub').textContent   = `${machines.length} machine${machines.length !== 1 ? 's' : ''} have this software installed`;
+    document.getElementById('modalSearch').value      = '';
+    renderModalList(machines);
+    const modal = document.getElementById('machineModal');
+    modal.style.display = 'flex';
+    modal.onclick = e => { if (e.target === modal) closeMachineModal(); };
+  }
+
+  function renderModalList(machines) {
+    document.getElementById('machineList').innerHTML = machines.length
+      ? machines.map(m =>
+          `<div style="display:flex;align-items:center;gap:10px;padding:9px 12px;
+                  background:rgba(255,255,255,0.03);border-radius:8px;
+                  border:1px solid rgba(255,255,255,0.06);font-size:13px;color:#e2e8f0;">
+            <i class="bi bi-pc-display" style="color:#38bdf8;font-size:15px;flex-shrink:0;"></i>
+            <span>${m}</span>
+          </div>`).join('')
+      : `<p style="color:#475569;font-size:13px;text-align:center;margin-top:1rem;">No machines found</p>`;
+  }
+
+  function filterModalMachines(q) {
+    renderModalList(_modalMachines.filter(m => m.toLowerCase().includes(q.toLowerCase())));
+  }
+
+  function closeMachineModal() {
+    document.getElementById('machineModal').style.display = 'none';
+    document.getElementById('modalSearch').value = '';
+  }
+
+  /* ─────────────────────────────────────────
+     LICENSE MODAL
+  ───────────────────────────────────────── */
+  function openLicenseModal() {
+    if (!selectedSoftware.length) return;
+    const rowsEl = document.getElementById('licRows');
+    rowsEl.innerHTML = selectedSoftware.map(name => {
+      const installedCount = (SW_VERSION_MAP[name] || []).reduce((a, v) => a + v.count, 0);
+      const existing       = licenseCache[name];
+      const purchased      = existing ? existing.purchased_count : '';
+      const entryId        = existing ? existing.id : '';
+      let statusHtml = '';
+      if (existing && purchased !== '') {
+        const diff = existing.purchased_count - installedCount;
+        statusHtml = diff < 0
+          ? `<span style="font-size:11px;color:#f87171;white-space:nowrap;"><i class="bi bi-exclamation-triangle-fill me-1"></i>${Math.abs(diff)} over</span>`
+          : `<span style="font-size:11px;color:#4ade80;white-space:nowrap;"><i class="bi bi-check-circle-fill me-1"></i>${diff} spare</span>`;
+      }
+      return `
+        <div class="lic-row" id="licrow-${CSS.escape(name)}">
+          <div style="flex:1;min-width:0;">
+            <div class="lic-sw-name" title="${name}">${name}</div>
+            <div style="display:flex;gap:8px;margin-top:5px;flex-wrap:wrap;align-items:center;">
+              <span class="lic-badge-installed"><i class="bi bi-pc-display me-1"></i>${installedCount} installed</span>
+              <span class="lic-badge-purchased" id="badge-purchased-${CSS.escape(name)}">
+                <i class="bi bi-key me-1"></i>${purchased !== '' ? purchased + ' purchased' : 'No license set'}
+              </span>
+              <span id="badge-status-${CSS.escape(name)}">${statusHtml}</span>
+            </div>
+          </div>
+          <input type="number" class="lic-input" id="lic-input-${CSS.escape(name)}"
+            value="${purchased}" min="0" placeholder="0" title="Purchased count for ${name}" />
+          <input type="hidden" id="lic-id-${CSS.escape(name)}" value="${entryId}" />
+          <button class="lic-save-btn" onclick="saveLicense('${name.replace(/'/g, "\\'")}')">
+            <i class="bi bi-floppy me-1"></i>Save
+          </button>
+        </div>`;
+    }).join('');
+    document.getElementById('licToast').style.display = 'none';
+    const modal = document.getElementById('licenseModal');
+    modal.style.display = 'flex';
+    modal.onclick = e => { if (e.target === modal) closeLicenseModal(); };
+  }
+
+  function closeLicenseModal() {
+    document.getElementById('licenseModal').style.display = 'none';
+  }
+
+  async function saveLicense(name) {
+    const inputEl   = document.getElementById(`lic-input-${CSS.escape(name)}`);
+    const idEl      = document.getElementById(`lic-id-${CSS.escape(name)}`);
+    const btn       = inputEl.closest('.lic-row').querySelector('.lic-save-btn');
+    const purchased = parseInt(inputEl.value, 10);
+    if (isNaN(purchased) || purchased < 0) { showLicToast('Please enter a valid number (0 or above).', false); return; }
+    const existingId = idEl.value;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i>Saving…';
+    try {
+      const url  = existingId ? `/licenses/${existingId}/update-json` : '/licenses/create-json';
+      const resp = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ softwareName: name, version: '—', purchasedCount: purchased, notes: '' })
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Save failed');
+      const newId = data.id || existingId;
+      licenseCache[name] = { id: newId, purchased_count: purchased };
+      idEl.value = newId;
+      const pb = document.getElementById(`badge-purchased-${CSS.escape(name)}`);
+      if (pb) pb.innerHTML = `<i class="bi bi-key me-1"></i>${purchased} purchased`;
+      const installedCount = (SW_VERSION_MAP[name] || []).reduce((a, v) => a + v.count, 0);
+      const diff = purchased - installedCount;
+      const sb = document.getElementById(`badge-status-${CSS.escape(name)}`);
+      if (sb) sb.innerHTML = diff < 0
+        ? `<span style="font-size:11px;color:#f87171;white-space:nowrap;"><i class="bi bi-exclamation-triangle-fill me-1"></i>${Math.abs(diff)} over</span>`
+        : `<span style="font-size:11px;color:#4ade80;white-space:nowrap;"><i class="bi bi-check-circle-fill me-1"></i>${diff} spare</span>`;
+      btn.innerHTML = '<i class="bi bi-check-lg me-1"></i>Saved';
+      btn.classList.add('saved');
+      showLicToast(`✓ "${name}" updated — ${purchased} purchased`, true);
+      setTimeout(() => { btn.innerHTML = '<i class="bi bi-floppy me-1"></i>Save'; btn.classList.remove('saved'); btn.disabled = false; }, 2000);
+    } catch (err) {
+      showLicToast(`Error: ${err.message}`, false);
+      btn.innerHTML = '<i class="bi bi-floppy me-1"></i>Save';
+      btn.disabled = false;
+    }
+  }
+
+  function showLicToast(msg, success) {
+    const t = document.getElementById('licToast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    t.style.background  = success ? 'rgba(34,197,94,0.1)'  : 'rgba(239,68,68,0.1)';
+    t.style.color       = success ? '#4ade80'               : '#f87171';
+    t.style.borderColor = success ? 'rgba(34,197,94,0.25)' : 'rgba(239,68,68,0.25)';
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => { t.style.display = 'none'; }, 4000);
+  }
+
+  /* ─────────────────────────────────────────
+     FAVOURITE LISTS  (DB-backed)
+  ───────────────────────────────────────── */
+  async function loadFavLists() {
+    try {
+      const res = await fetch('/fav-lists');
+      favLists  = await res.json();
+    } catch(e) {
+      favLists = [];
+    }
+    renderFavStrip();
+    rebuildAllStarMenus();
+  }
+
+  function renderFavStrip() {
+    const strip = document.getElementById('favStrip');
+    strip.innerHTML = '';
+    favLists.forEach(list => {
+      const chip = document.createElement('span');
+      chip.className = 'fav-chip' + (activeFavListId === list.id ? ' fav-active' : '');
+      chip.id = 'fchip-' + list.id;
+      chip.innerHTML = `
+        <i class="bi bi-star-fill" style="color:#fbbf24;font-size:11px;"></i>
+        <span onclick="loadFavList(${list.id})">${list.name}</span>
+        <small style="color:#475569;">(${list.members.length})</small>
+        <i class="bi bi-x" style="font-size:11px;opacity:.4;cursor:pointer;"
+           onclick="deleteFavList(${list.id}, event)"></i>`;
+      strip.appendChild(chip);
+    });
+    const nbtn = document.createElement('button');
+    nbtn.className = 'new-fav-btn';
+    nbtn.innerHTML = '<i class="bi bi-plus"></i> New list';
+    nbtn.onclick   = () => openNewFavListModal(null);
+    strip.appendChild(nbtn);
+  }
+
+  function loadFavList(id) {
+    if (activeFavListId === id) {
+      activeFavListId  = null;
+      selectedSoftware = [];
+    } else {
+      const list = favLists.find(l => l.id === id);
+      if (!list) return;
+      activeFavListId  = id;
+      selectedSoftware = [...list.members];
+    }
+    document.querySelectorAll('.sw-option').forEach(el => {
+      const name  = el.dataset.name;
+      const isSel = selectedSoftware.includes(name);
+      el.classList.toggle('sw-selected', isSel);
+      el.style.background = isSel ? 'rgba(56,189,248,0.1)' : '';
+      el.style.color      = isSel ? '#38bdf8' : '#94a3b8';
+      const icon = el.querySelector('.sw-check-icon');
+      if (icon) icon.className = `bi ${isSel ? 'bi-check-square-fill' : 'bi-square'} me-2 sw-check-icon`;
+    });
+    renderFavStrip();
+    renderTags();
+    renderChart();
+  }
+
+  async function deleteFavList(id, e) {
+    e.stopPropagation();
+    if (!confirm('Delete this favourite list?')) return;
+    await fetch(`/fav-lists/${id}`, { method: 'DELETE' });
+    favLists = favLists.filter(l => l.id !== id);
+    if (activeFavListId === id) { activeFavListId = null; selectedSoftware = []; renderTags(); renderChart(); }
+    renderFavStrip();
+    rebuildAllStarMenus();
+  }
+
+  async function toggleFavMember(listId, softwareName, menuItemEl) {
+    const list   = favLists.find(l => l.id === listId);
+    if (!list) return;
+    const inList   = list.members.includes(softwareName);
+    const endpoint = inList ? 'remove' : 'add';
+    await fetch(`/fav-lists/${listId}/${endpoint}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ software_name: softwareName })
+    });
+    if (inList) {
+      list.members = list.members.filter(m => m !== softwareName);
+      menuItemEl.classList.remove('in-list');
+      menuItemEl.querySelector('i').className = 'bi bi-star';
+    } else {
+      list.members.push(softwareName);
+      menuItemEl.classList.add('in-list');
+      menuItemEl.querySelector('i').className = 'bi bi-star-fill';
+    }
+    renderFavStrip();
+    const row = document.querySelector(`.sw-option[data-name="${CSS.escape(softwareName)}"]`);
+    if (row) updateStarTrigger(row.querySelector('.sw-star-btn'), softwareName);
+    if (activeFavListId === listId && inList) {
+      selectedSoftware = selectedSoftware.filter(s => s !== softwareName);
+      renderTags(); renderChart();
+    }
+  }
+
+  function buildStarMenu(btn, softwareName) {
+    const menu = btn.nextElementSibling;
+    menu.innerHTML = favLists.map(list => {
+      const inList = list.members.includes(softwareName);
+      return `<div class="sw-star-menu-item${inList ? ' in-list' : ''}"
+        onclick="toggleFavMember(${list.id}, '${softwareName.replace(/'/g,"\\'")}', this)">
+        <i class="bi ${inList ? 'bi-star-fill' : 'bi-star'}"></i> ${list.name}
+      </div>`;
+    }).join('') +
+    `<div style="border-top:1px solid rgba(255,255,255,0.06);margin:4px 0;"></div>
+     <div class="sw-star-menu-item" style="color:#38bdf8;font-size:11px;"
+       onclick="openNewFavListModal('${softwareName.replace(/'/g,"\\'")}'); closeAllStarMenus();">
+       <i class="bi bi-plus-circle"></i> New list &amp; add here
+     </div>`;
+  }
+
+  function updateStarTrigger(btn, softwareName) {
+    if (!btn) return;
+    const inAny = favLists.some(l => l.members.includes(softwareName));
+    btn.querySelector('i').className = inAny ? 'bi bi-star-fill' : 'bi bi-star';
+    btn.style.color = inAny ? '#fbbf24' : '#2d3748';
+  }
+
+  function rebuildAllStarMenus() {
+    document.querySelectorAll('.sw-star-btn').forEach(btn => {
+      buildStarMenu(btn, btn.dataset.swname);
+      updateStarTrigger(btn, btn.dataset.swname);
+    });
+  }
+
+  function closeAllStarMenus() {
+    document.querySelectorAll('.sw-star-menu').forEach(m => m.style.display = 'none');
+  }
+
+  /* ── Star button click wiring (single location) ── */
+  document.querySelectorAll('.sw-star-btn').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const menu   = btn.nextElementSibling;
+      const isOpen = menu.style.display === 'block';
+      closeAllStarMenus();
+      if (!isOpen) {
+        buildStarMenu(btn, btn.dataset.swname);
+        menu.style.display = 'block';
+      }
+    });
+  });
+
+  /* ── Close menus on outside click ── */
+  document.addEventListener('click', closeAllStarMenus);
+
+  /* ── Close modals on Escape ── */
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeMachineModal(); closeLicenseModal(); closeFavListModal(); }
+  });
+
+  /* ── Fav List Modal ── */
+  function openNewFavListModal(softwareName) {
+    _pendingAddName = softwareName || null;
+    document.getElementById('favListModalInput').value = '';
+    document.getElementById('favListModal').style.display = 'flex';
+    setTimeout(() => document.getElementById('favListModalInput').focus(), 50);
+  }
+
+  function closeFavListModal() {
+    document.getElementById('favListModal').style.display = 'none';
+    _pendingAddName = null;
+  }
+
+  async function submitNewFavList() {
+    const name = document.getElementById('favListModalInput').value.trim();
+    if (!name) return;
+    const res     = await fetch('/fav-lists/create', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    const newList = await res.json();
+    newList.members = [];
+    if (_pendingAddName) {
+      await fetch(`/fav-lists/${newList.id}/add`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ software_name: _pendingAddName })
+      });
+      newList.members.push(_pendingAddName);
+    }
+    favLists.push(newList);
+    closeFavListModal();
+    renderFavStrip();
+    rebuildAllStarMenus();
+  }
+
+  document.getElementById('favListModalInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter')  submitNewFavList();
+    if (e.key === 'Escape') closeFavListModal();
+  });
+
+  /* ── Boot ── */
+  loadFavLists();
+</script>
+
+<!-- ══════════════════════════════════════════
+     XLSX EXPORT
+══════════════════════════════════════════ -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+  function exportToExcel() {
+    if (!selectedSoftware.length) return;
+    const wb = XLSX.utils.book_new();
+    const summaryData = [['Software Name', 'Total Machines']];
+    selectedSoftware.forEach(name => {
+      summaryData.push([name, (SW_MACHINE_MAP[name] || []).length]);
+    });
+    const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+    wsSummary['!cols'] = [{ wch: 50 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
+    selectedSoftware.forEach(name => {
+      const machines = SW_MACHINE_MAP[name] || [];
+      const rows = [['Machine Hostname'], ...machines.map(m => [m])];
+      const ws   = XLSX.utils.aoa_to_sheet(rows);
+      ws['!cols'] = [{ wch: 40 }];
+      XLSX.utils.book_append_sheet(wb, ws, name.replace(/[:\/?*\[\]]/g, '').substring(0, 31));
+    });
+    XLSX.writeFile(wb, `software_machines_${new Date().toISOString().slice(0,10)}.xlsx`);
+  }
+</script>
+
+<%- include('partials/footer') %>

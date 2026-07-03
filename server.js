@@ -55,12 +55,15 @@ app.use(session({
 
 /* ================= DB ================= */
 const db = mysql.createPool({
-  host: '192.168.6.189',
+  host: '10.20.0.206',
   user: 'inv_user',
   password: 'StrongPassword@123',
-  database: 'invantory',
+  database: 'softwareinv',
   waitForConnections: true,
-  connectionLimit: 10
+  connectTimeout: 20000,          // Time out after 20 seconds instead of defaulting
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0
 });
 
 /* ================= AUTH MIDDLEWARE ================= */
@@ -156,6 +159,98 @@ app.post('/machine/:id/dismiss-new', isAuthenticated, async (req, res) => {
   res.json({ ok: true });
 });
 
+/* ================= dashboard interactive view ================= */
+
+// app.get('/dashboard/stats', isAuthenticated, async (req, res) => {
+//   const [machines]            = await db.query("SELECT os, last_seen FROM machines");
+//   const [topSoftware]         = await db.query(`
+//     SELECT name, COUNT(DISTINCT machine_id) as count
+//     FROM software GROUP BY name ORDER BY count DESC LIMIT 10
+//   `);
+//   const [[{ total }]]         = await db.query("SELECT COUNT(*) as total FROM machines");
+//   const [[{ newCount }]]      = await db.query("SELECT COUNT(*) as newCount FROM machines WHERE is_new = 1");
+//   const [[{ softwareTotal }]] = await db.query("SELECT COUNT(*) as softwareTotal FROM software");
+
+//   const today        = new Date().toDateString();
+//   const onlineCount  = machines.filter(m => m.last_seen && new Date(m.last_seen).toDateString() === today).length;
+//   const offlineCount = machines.length - onlineCount;
+
+//   res.render('stats', { machines, topSoftware, total, newCount, softwareTotal, onlineCount, offlineCount });
+// });
+
+app.get('/dashboard/stats', isAuthenticated, async (req, res) => {
+  const [machines]            = await db.query("SELECT os, last_seen FROM machines");
+  const [topSoftware]         = await db.query(`
+    SELECT name, COUNT(DISTINCT machine_id) as count
+    FROM software GROUP BY name ORDER BY count DESC LIMIT 10
+  `);
+  const [[{ total }]]         = await db.query("SELECT COUNT(*) as total FROM machines");
+  const [[{ newCount }]]      = await db.query("SELECT COUNT(*) as newCount FROM machines WHERE is_new = 1");
+  const [[{ softwareTotal }]] = await db.query("SELECT COUNT(*) as softwareTotal FROM software");
+ 
+  const [nameRows] = await db.query("SELECT DISTINCT name FROM software ORDER BY name");
+  const allSoftwareNames = nameRows.map(r => r.name);
+ 
+  const [versionRows] = await db.query(`
+    SELECT name, version, COUNT(DISTINCT machine_id) as count
+    FROM software GROUP BY name, version ORDER BY name, count DESC
+  `);
+  const swVersionMap = {};
+  versionRows.forEach(r => {
+    if (!swVersionMap[r.name]) swVersionMap[r.name] = [];
+    swVersionMap[r.name].push({ version: r.version, count: r.count });
+  });
+ 
+  const today       = new Date().toDateString();
+  const onlineCount = machines.filter(m => m.last_seen && new Date(m.last_seen).toDateString() === today).length;
+  const offlineCount = machines.length - onlineCount;
+ 
+  const [machineRows] = await db.query(`
+    SELECT s.name, m.hostname FROM software s
+    JOIN machines m ON m.id = s.machine_id ORDER BY s.name, m.hostname
+  `);
+  const swMachineMap = {};
+  machineRows.forEach(r => {
+    if (!swMachineMap[r.name]) swMachineMap[r.name] = [];
+    swMachineMap[r.name].push(r.hostname);
+  });
+ 
+  // ★ NEW: load all license entries and key by software_name
+  const [licRows] = await db.query("SELECT * FROM software_licenses");
+  const licenseMap = {};
+  licRows.forEach(r => {
+    licenseMap[r.software_name] = {
+      id:              r.id,
+      purchased_count: r.purchased_count,
+      notes:           r.notes || ''
+    };
+  });
+ 
+  res.render('stats', {
+    machines, topSoftware, total, newCount, softwareTotal,
+    onlineCount, offlineCount, allSoftwareNames, swVersionMap, swMachineMap,
+    licenseMap   // ★ NEW
+  });
+});
+ 
+/* ================= Delete Machine ================= */
+app.delete('/machine/:id', isAuthenticated, async (req, res) => {
+  // console.log('DELETE hit for machine id:', req.params.id);
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query("DELETE FROM software WHERE machine_id = ?", [req.params.id]);
+    await conn.query("DELETE FROM hardware_history WHERE machine_id = ?", [req.params.id]);
+    await conn.query("DELETE FROM machines WHERE id = ?", [req.params.id]);
+    await conn.commit();
+    res.json({ ok: true });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
 /* ================= MACHINE SOFTWARE ================= */
 app.get('/machine/:id', isAuthenticated, async (req, res) => {
   const machineId = req.params.id;
@@ -238,6 +333,9 @@ app.get('/search/software', isAuthenticated, async (req, res) => {
 /* ================= SOFTWARE REPORT ================= */
 app.get('/report/software', isAuthenticated, async (req, res) => {
   const platform = req.query.platform || 'all';
+  const page = parseInt(req.query.page) || 1;
+  const limit = 100;
+  const offset = (page - 1) * limit;
 
   let platformFilter = '';
   let platformLabel = 'All Platforms';
@@ -250,26 +348,82 @@ app.get('/report/software', isAuthenticated, async (req, res) => {
     platformLabel = 'Microsoft Windows';
   }
 
+  // ✅ Count UNIQUE grouped rows (not raw rows)
+  const [[{ total }]] = await db.query(`
+    SELECT COUNT(*) as total FROM (
+      SELECT s.name, s.version, s.install_date
+      FROM software s
+      JOIN machines m ON m.id = s.machine_id
+      WHERE 1=1 ${platformFilter}
+      GROUP BY s.name, s.version, s.install_date
+    ) AS grouped
+  `);
+
+  // ✅ Total unique software names
+  const [[{ uniqueTotal }]] = await db.query(`
+    SELECT COUNT(DISTINCT s.name) as uniqueTotal
+    FROM software s
+    JOIN machines m ON m.id = s.machine_id
+    WHERE 1=1 ${platformFilter}
+  `);
+
   const [rows] = await db.query(`
-    SELECT 
-      s.name,
-      s.version,
-      s.install_date,
-      COUNT(DISTINCT s.machine_id) as machine_count,
-      GROUP_CONCAT(DISTINCT m.hostname ORDER BY m.hostname SEPARATOR ', ') as machines
+    SELECT s.name, s.version, s.install_date,
+           COUNT(DISTINCT s.machine_id) as machine_count,
+           GROUP_CONCAT(DISTINCT m.hostname ORDER BY m.hostname SEPARATOR ', ') as machines
     FROM software s
     JOIN machines m ON m.id = s.machine_id
     WHERE 1=1 ${platformFilter}
     GROUP BY s.name, s.version, s.install_date
     ORDER BY s.name, s.version
-  `);
+    LIMIT ? OFFSET ?
+  `, [limit, offset]);
 
   res.render('report_software', {
     report: rows,
+    total,        // total grouped entries (6551)
+    uniqueTotal,  // unique software names (5344)
+    page,
+    totalPages: Math.ceil(total / limit),
     generatedAt: new Date().toLocaleString(),
-    platformLabel
+    platformLabel,
+    platform
   });
 });
+
+/* ── POST /licenses/create-json — insert new entry ── */
+app.post('/licenses/create-json', isAuthenticated, async (req, res) => {
+  const { softwareName, purchasedCount, notes } = req.body;
+  if (!softwareName || purchasedCount === undefined) {
+    return res.status(400).json({ error: 'softwareName and purchasedCount are required' });
+  }
+  try {
+    const [result] = await db.query(
+      'INSERT INTO software_licenses (software_name, version, purchased_count, notes) VALUES (?, ?, ?, ?)',
+      [softwareName.trim(), '—', parseInt(purchasedCount, 10), notes?.trim() || null]
+    );
+    res.json({ ok: true, id: result.insertId });
+  } catch (err) {
+    console.error('License create-json error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+ 
+/* ── POST /licenses/:id/update-json — update existing entry ── */
+app.post('/licenses/:id/update-json', isAuthenticated, async (req, res) => {
+  const { purchasedCount, notes } = req.body;
+  try {
+    await db.query(
+      'UPDATE software_licenses SET purchased_count = ?, notes = ?, updated_at = NOW() WHERE id = ?',
+      [parseInt(purchasedCount, 10), notes?.trim() || null, req.params.id]
+    );
+    res.json({ ok: true, id: parseInt(req.params.id) });
+  } catch (err) {
+    console.error('License update-json error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+ 
 /* ================================================================
    SOFTWARE GROUPS (Canonical Names)
 ================================================================ */
@@ -603,6 +757,98 @@ app.post('/agent/report', async (req, res) => {
   } finally {
     conn.release();
   }
+});
+/* ================================================================
+   FAVOURITE LISTS
+================================================================ */
+
+// GET all lists + their members for the logged-in user
+app.get('/fav-lists', isAuthenticated, async (req, res) => {
+  const userId = req.session.user.id;
+  const [lists] = await db.query(
+    'SELECT * FROM fav_lists WHERE user_id = ? ORDER BY created_at ASC',
+    [userId]
+  );
+  const [members] = await db.query(
+    `SELECT m.fav_list_id, m.software_name
+     FROM fav_list_members m
+     JOIN fav_lists l ON l.id = m.fav_list_id
+     WHERE l.user_id = ?`,
+    [userId]
+  );
+  // attach members array to each list
+  lists.forEach(l => {
+    l.members = members.filter(m => m.fav_list_id === l.id).map(m => m.software_name);
+  });
+  res.json(lists);
+});
+
+// POST create a new list
+app.post('/fav-lists/create', isAuthenticated, async (req, res) => {
+  const { name } = req.body;
+  if (!name || !name.trim()) return res.status(400).json({ error: 'Name is required' });
+  const userId = req.session.user.id;
+  const [result] = await db.query(
+    'INSERT INTO fav_lists (user_id, name) VALUES (?, ?)',
+    [userId, name.trim()]
+  );
+  res.json({ ok: true, id: result.insertId, name: name.trim(), members: [] });
+});
+
+// POST add a software to a list
+app.post('/fav-lists/:id/add', isAuthenticated, async (req, res) => {
+  const { software_name } = req.body;
+  if (!software_name) return res.status(400).json({ error: 'software_name is required' });
+  // verify list belongs to this user
+  const [[list]] = await db.query(
+    'SELECT id FROM fav_lists WHERE id = ? AND user_id = ?',
+    [req.params.id, req.session.user.id]
+  );
+  if (!list) return res.status(403).json({ error: 'Not found' });
+  await db.query(
+    'INSERT IGNORE INTO fav_list_members (fav_list_id, software_name) VALUES (?, ?)',
+    [req.params.id, software_name]
+  );
+  res.json({ ok: true });
+});
+
+// POST remove a software from a list
+app.post('/fav-lists/:id/remove', isAuthenticated, async (req, res) => {
+  const { software_name } = req.body;
+  const [[list]] = await db.query(
+    'SELECT id FROM fav_lists WHERE id = ? AND user_id = ?',
+    [req.params.id, req.session.user.id]
+  );
+  if (!list) return res.status(403).json({ error: 'Not found' });
+  await db.query(
+    'DELETE FROM fav_list_members WHERE fav_list_id = ? AND software_name = ?',
+    [req.params.id, software_name]
+  );
+  res.json({ ok: true });
+});
+
+// POST rename a list
+app.post('/fav-lists/:id/rename', isAuthenticated, async (req, res) => {
+  const { name } = req.body;
+  if (!name || !name.trim()) return res.status(400).json({ error: 'Name is required' });
+  const [[list]] = await db.query(
+    'SELECT id FROM fav_lists WHERE id = ? AND user_id = ?',
+    [req.params.id, req.session.user.id]
+  );
+  if (!list) return res.status(403).json({ error: 'Not found' });
+  await db.query('UPDATE fav_lists SET name = ? WHERE id = ?', [name.trim(), req.params.id]);
+  res.json({ ok: true });
+});
+
+// DELETE a list (cascades to members)
+app.delete('/fav-lists/:id', isAuthenticated, async (req, res) => {
+  const [[list]] = await db.query(
+    'SELECT id FROM fav_lists WHERE id = ? AND user_id = ?',
+    [req.params.id, req.session.user.id]
+  );
+  if (!list) return res.status(403).json({ error: 'Not found' });
+  await db.query('DELETE FROM fav_lists WHERE id = ?', [req.params.id]);
+  res.json({ ok: true });
 });
 /* ================= START ================= */
 app.listen(3000, '0.0.0.0', () => {

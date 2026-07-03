@@ -21,7 +21,7 @@ from tkinter import messagebox
 TARGET_DIR = "c:/do_not_touch_system"
 AGENT_EXE = os.path.join(TARGET_DIR, "agent.exe")
 LOCAL_VERSION_FILE = os.path.join(TARGET_DIR, "version.txt")
-VERSION_URL = "http://192.168.4.56:3000/agent/version"
+VERSION_URL = "http://10.20.0.206:3000/agent/version"
 
 current_sleep_time = 60
 running = True

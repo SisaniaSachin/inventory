@@ -8,35 +8,51 @@
   const _offlineCount = _all.length - _onlineCount;
 %>
 
-<div class="container mt-4 pb-5">
+<div class="d-flex justify-content-between align-items-center mb-3">
 
-  <!-- ── Top Stats ── -->
-  <div class="d-flex justify-content-between align-items-center mb-3">
-    <div class="d-flex gap-3">
-      <div class="stat-glass-card">
-        <span class="label">TOTAL NODES</span>
-        <span class="count"><%= _all.length %></span>
-      </div>
-      <div class="stat-glass-card success">
-        <span class="label">Agent Online</span>
-        <span class="count"><%= _onlineCount %></span>
-      </div>
-      <div class="stat-glass-card warning">
-        <span class="label">Agent Offline</span>
-        <span class="count"><%= _offlineCount %></span>
-      </div>
+  <!-- Left: Stats -->
+  <div class="d-flex gap-3">
+    <div class="stat-glass-card">
+      <span class="label">TOTAL NODES</span>
+      <span class="count"><%= _all.length %></span>
     </div>
+    <div class="stat-glass-card success">
+      <span class="label">Agent Online</span>
+      <span class="count"><%= _onlineCount %></span>
+    </div>
+    <div class="stat-glass-card warning">
+      <span class="label">Agent Offline</span>
+      <span class="count"><%= _offlineCount %></span>
+    </div>
+  </div>
 
+  <!-- Right: 2 rows of buttons -->
+  <div class="d-flex flex-column gap-2 align-items-end">
+    <!-- Row 1 -->
     <div class="d-flex gap-2">
-      <button class="btn btn-outline-success" onclick="openReportModal()">
+      <!-- <button class="btn btn-outline-success" onclick="openReportModal()">
         <i class="bi bi-file-earmark-bar-graph"></i> Generate Report
-      </button>
+      </button> -->
+      <a href="/dashboard/stats" target="_blank" class="btn btn-outline-primary">
+  <i class="bi bi-bar-chart-line"></i> Interactive View </a>
       <button id="toggleViewBtn" class="btn btn-outline-info" onclick="toggleView()">
         <i class="bi bi-table"></i>
         <span id="toggleText">Switch to Table View</span>
       </button>
     </div>
+    <!-- Row 2 -->
+    <div class="d-flex gap-2">
+      <button id="groupIpBtn" class="btn btn-outline-warning" onclick="groupByField('ip')">
+        <i class="bi bi-diagram-2"></i> Group by IP
+      </button>
+      <button id="groupSerialBtn" class="btn btn-outline-warning" onclick="groupByField('serial')">
+        <i class="bi bi-upc-scan"></i> Group by Serial
+      </button>
+    </div>
   </div>
+
+</div>
+
 
   <!-- ── Search Bar ── -->
   <div class="mb-4">
@@ -57,6 +73,7 @@
         </a>
       <% } %>
     </form>
+    
   </div>
 
   <!-- ── Search Result Banner ── -->
@@ -68,6 +85,38 @@
       <span class="search-query-tag">"<%= searchQuery %>"</span>
     </div>
   <% } %>
+
+  <!-- ── Group Warning Banner (injected by JS) ── -->
+  <div id="groupBanner" style="display:none;" class="mb-3">
+    <div id="groupBannerInner" style="
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid;
+    ">
+      <i id="groupBannerIcon" class="bi" style="font-size: 16px; flex-shrink:0;"></i>
+      <div style="flex:1; line-height:1.4;">
+        <span id="groupBannerTitle" style="font-weight:600; font-size:13px; display:block;"></span>
+        <span id="groupBannerSub" style="font-size:12px; opacity:0.75;"></span>
+      </div>
+      <button onclick="clearGrouping()" style="
+        background: transparent;
+        border: 1px solid currentColor;
+        border-radius: 6px;
+        padding: 3px 10px;
+        font-size: 12px;
+        cursor: pointer;
+        opacity: 0.7;
+        color: inherit;
+        flex-shrink: 0;
+        transition: opacity 0.15s;
+      " onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.7">
+        <i class="bi bi-x-lg me-1"></i>Clear
+      </button>
+    </div>
+  </div>
 
   <!-- ══════════════════════════════════════════
        NEW MACHINES SECTION — Card view only
@@ -85,7 +134,9 @@
     <div id="newCardGrid" class="row g-3">
       <% _new.forEach(m => { %>
         <div class="col-xl-4 col-md-6 new-machine-card-col"
-             data-search="<%= (m.hostname+' '+m.ip_address+' '+(m.os||'')).toLowerCase() %>">
+             data-search="<%= (m.hostname+' '+m.ip_address+' '+(m.os||'')).toLowerCase() %>"
+             data-ip="<%= m.ip_address %>"
+             data-serial="<%= m.disk_serial || '' %>">
           <div class="node-card new-node-card">
 
             <div class="node-header">
@@ -144,6 +195,11 @@
               <button class="node-btn dismiss-btn w-100" onclick="dismissNew(<%= m.id %>, this)">
                 <i class="bi bi-x-circle me-1"></i> Dismiss
               </button>
+              <button class="node-btn w-100"
+          style="color:#ef4444;border-color:rgba(239,68,68,0.35);"
+          onclick="confirmDelete(<%= m.id %>, '<%= m.hostname %>')">
+    <i class="bi bi-trash3 me-1"></i> Delete Machine
+  </button>
             </div>
 
           </div>
@@ -156,15 +212,16 @@
   <!-- ══════════════════════════════════════════
        CARD VIEW  (regular machines only)
   ══════════════════════════════════════════ -->
-  
+
   <div id="cardView" class="row g-4">
     <% machines.forEach(m => {
       const isSyncedToday = m.last_seen && new Date(m.last_seen).toDateString() === new Date().toDateString();
-      console.log(new Date(m.last_seen).toDateString(),new Date().toDateString())
       const statusClass = (m.hw_changed || !isSyncedToday) ? 'pulse-warn' : 'pulse-safe';
     %>
       <div class="col-xl-4 col-md-6 machine-card-col"
-           data-search="<%= (m.hostname+' '+m.ip_address+' '+(m.os||'')).toLowerCase() %>">
+           data-search="<%= (m.hostname+' '+m.ip_address+' '+(m.os||'')).toLowerCase() %>"
+           data-ip="<%= m.ip_address %>"
+           data-serial="<%= m.disk_serial || '' %>">
         <div class="node-card">
 
           <div class="node-header">
@@ -194,11 +251,11 @@
           <div class="node-body">
             <div class="info-row">
               <span class="info-label">NETWORK</span>
-              <span class="info-value text-info"><%= m.ip_address %></span>
+              <span class="info-value text-info ip-value"><%= m.ip_address %></span>
             </div>
             <div class="info-row">
               <span class="info-label">BIOS SERIAL</span>
-              <span class="info-value text-info small"><%= m.disk_serial || 'N/A' %></span>
+              <span class="info-value text-info small serial-value"><%= m.disk_serial || 'N/A' %></span>
             </div>
             <div class="info-row">
               <span class="info-label">OS</span>
@@ -259,9 +316,8 @@
           <th>Actions</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody id="tableBody">
         <%
-          /* New machines first, then regular — new ones are highlighted */
           const tableRows = [..._new, ...machines];
         %>
         <% tableRows.forEach(m => {
@@ -269,7 +325,9 @@
           const statusClass = (m.hw_changed || !isSyncedToday) ? 'pulse-warn' : 'pulse-safe';
         %>
           <tr class="machine-table-row <%= m.is_new ? 'row-new-machine' : '' %>"
-              data-search="<%= (m.hostname+' '+m.ip_address+' '+(m.os||'')).toLowerCase() %>">
+              data-search="<%= (m.hostname+' '+m.ip_address+' '+(m.os||'')).toLowerCase() %>"
+              data-ip="<%= m.ip_address %>"
+              data-serial="<%= m.disk_serial || '' %>">
 
             <td><div class="pulse-indicator <%= statusClass %>"></div></td>
 
@@ -295,9 +353,9 @@
               <% } %>
             </td>
 
-            <td class="text-info"><%= m.ip_address %></td>
+            <td class="text-info table-ip-cell"><%= m.ip_address %></td>
             <td class="td-os"><span class="os-tag" title="<%= m.os %>"><%= m.os %></span></td>
-            <td class="text-info small"><%= m.disk_serial || 'N/A' %></td>
+            <td class="text-info small table-serial-cell"><%= m.disk_serial || 'N/A' %></td>
 
             <td class="small <%= isSyncedToday ? 'text-white' : 'text-warning' %>">
               <%= m.last_seen ? m.last_seen.toLocaleString() : 'Never' %>
@@ -322,7 +380,13 @@
                   <button class="dismiss-table-btn" onclick="dismissNew(<%= m.id %>, this)">
                     <i class="bi bi-x-circle me-1"></i>Dismiss
                   </button>
+                 
                 <% } %>
+                 <button class="dismiss-table-btn"
+        style="color:#ef4444;border-color:rgba(239,68,68,0.35);"
+        onclick="confirmDelete(<%= m.id %>, '<%= m.hostname %>')">
+  <i class="bi bi-trash3 me-1"></i>Delete
+</button>
               </div>
             </td>
 
@@ -373,52 +437,55 @@
 ══════════════════════════════════════════ -->
 <script>
   let isTableView = false;
+  let activeGroup = null;   // 'ip' | 'serial' | null
 
-  /* ── Toggle card / table ── */
+  /* ════════════════════════════════════════
+     TOGGLE CARD / TABLE VIEW
+  ════════════════════════════════════════ */
   function toggleView() {
     isTableView = !isTableView;
 
-    const cardView       = document.getElementById('cardView');
-    const tableView      = document.getElementById('tableView');
-    const newSection     = document.getElementById('newMachinesSection');
-    const toggleText     = document.getElementById('toggleText');
-    const toggleIcon     = document.querySelector('#toggleViewBtn i');
+    const cardView   = document.getElementById('cardView');
+    const tableView  = document.getElementById('tableView');
+    const newSection = document.getElementById('newMachinesSection');
+    const toggleText = document.getElementById('toggleText');
+    const toggleIcon = document.querySelector('#toggleViewBtn i');
 
     if (isTableView) {
       cardView.classList.add('d-none');
       tableView.classList.remove('d-none');
-      if (newSection) newSection.classList.add('d-none');   // hide card-only section
+      if (newSection) newSection.classList.add('d-none');
       toggleText.innerText = 'Switch to Grid View';
       toggleIcon.className = 'bi bi-grid-3x3-gap';
+
+      // Re-apply grouping highlights in table view too
+      if (activeGroup) applyTableGroupHighlight(activeGroup);
+
     } else {
       cardView.classList.remove('d-none');
       tableView.classList.add('d-none');
-      if (newSection) newSection.classList.remove('d-none'); // show again
+      if (newSection) newSection.classList.remove('d-none');
       toggleText.innerText = 'Switch to Table View';
       toggleIcon.className = 'bi bi-table';
     }
   }
 
-  /* ── Filter / Search ── */
+  /* ════════════════════════════════════════
+     FILTER / SEARCH
+  ════════════════════════════════════════ */
   function filterMachines(value) {
     const q = (value || '').toLowerCase();
 
-    // Regular machine cards
     document.querySelectorAll('.machine-card-col').forEach(el => {
       el.style.display = el.dataset.search.includes(q) ? '' : 'none';
     });
-
-    // New machine cards
     document.querySelectorAll('.new-machine-card-col').forEach(el => {
       el.style.display = el.dataset.search.includes(q) ? '' : 'none';
     });
-
-    // All table rows (new + regular share same class)
     document.querySelectorAll('.machine-table-row').forEach(el => {
       el.style.display = el.dataset.search.includes(q) ? '' : 'none';
     });
 
-    // Hide new section if no new cards match
     const newSection = document.getElementById('newMachinesSection');
     if (newSection && !isTableView) {
       const anyVisible = [...document.querySelectorAll('.new-machine-card-col')]
@@ -427,14 +494,15 @@
     }
   }
 
-  /* ── Dismiss new machine ── */
+  /* ════════════════════════════════════════
+     DISMISS NEW MACHINE
+  ════════════════════════════════════════ */
   async function dismissNew(id, btn) {
     try {
       await fetch(`/machine/${id}/dismiss-new`, { method: 'POST' });
       const col = btn.closest('.col-xl-4');
       if (col) col.remove();
 
-      // Remove from table row too
       document.querySelectorAll('.machine-table-row').forEach(row => {
         if (row.querySelector(`a[href="/machine/${id}"]`)) {
           row.classList.remove('row-new-machine');
@@ -443,8 +511,7 @@
         }
       });
 
-      // Hide new section if empty
-      const grid = document.getElementById('newCardGrid');
+      const grid    = document.getElementById('newCardGrid');
       const section = document.getElementById('newMachinesSection');
       if (grid && section && grid.querySelectorAll('.col-xl-4').length === 0) {
         section.remove();
@@ -454,13 +521,302 @@
     }
   }
 
-  /* ── Report Modal ── */
+  /* ════════════════════════════════════════
+     REPORT MODAL
+  ════════════════════════════════════════ */
   function openReportModal() {
     document.getElementById('reportModal').classList.add('active');
   }
   function closeReportModal(force) {
     if (force === true || event?.target === document.getElementById('reportModal')) {
       document.getElementById('reportModal').classList.remove('active');
+    }
+  }
+
+  /* ════════════════════════════════════════
+     GROUP BY IP / SERIAL
+  ════════════════════════════════════════ */
+
+  /**
+   * Returns a Set of values that appear more than once
+   * across all regular machine card cols for the given data field.
+   */
+  function getDuplicateValues(field) {
+    const counts = {};
+    document.querySelectorAll('.machine-card-col').forEach(el => {
+      const val = (el.dataset[field] || '').trim();
+      if (val && val !== 'N/A') counts[val] = (counts[val] || 0) + 1;
+    });
+    return new Set(Object.keys(counts).filter(k => counts[k] > 1));
+  }
+
+  /**
+   * Main grouping function — works on CARD VIEW.
+   * Clicking the same active button clears the grouping.
+   */
+  function groupByField(field) {
+    if (activeGroup === field) {
+      clearGrouping();
+      return;
+    }
+
+    // Clear any previous grouping first
+    _clearGroupingDOM();
+    activeGroup = field;
+
+    // Update button active states
+    _setGroupBtnActive(field);
+
+    const dups     = getDuplicateValues(field);
+    const cardView = document.getElementById('cardView');
+
+    // Show warning banner
+    const banner      = document.getElementById('groupBanner');
+    const bannerInner = document.getElementById('groupBannerInner');
+    const bannerIcon  = document.getElementById('groupBannerIcon');
+    const bannerTitle = document.getElementById('groupBannerTitle');
+    const bannerSub   = document.getElementById('groupBannerSub');
+
+    // Color theme: IP = blue (#38bdf8 family), Serial = amber (#f59e0b family)
+    const isIP = field === 'ip';
+    const colors = isIP
+      ? { bg: 'rgba(56,189,248,0.08)', border: 'rgba(56,189,248,0.35)', text: '#38bdf8', icon: 'bi-diagram-2' }
+      : { bg: 'rgba(245,158,11,0.08)', border: 'rgba(245,158,11,0.35)', text: '#f59e0b', icon: 'bi-upc-scan' };
+
+    bannerInner.style.background   = colors.bg;
+    bannerInner.style.borderColor  = colors.border;
+    bannerInner.style.color        = colors.text;
+    bannerIcon.className           = `bi ${colors.icon}`;
+
+    if (dups.size > 0) {
+      const fieldLabel = isIP ? 'IP address' : 'BIOS serial number';
+      bannerTitle.textContent = `${dups.size} duplicate ${fieldLabel}${dups.size > 1 ? 's' : ''} detected`;
+      bannerSub.textContent   = isIP
+        ? `Machines sharing the same IP may cause network conflicts.`
+        : `Machines sharing the same serial may be cloned or improperly imaged.`;
+    } else {
+      bannerTitle.textContent = `No duplicates found`;
+      bannerSub.textContent   = `All ${isIP ? 'IP addresses' : 'BIOS serials'} are unique.`;
+    }
+    banner.style.display = 'block';
+
+    // Collect all regular machine card cols and group them
+    const allCols = [...document.querySelectorAll('.machine-card-col')];
+    const groups  = {};
+
+    allCols.forEach(el => {
+      const val = (el.dataset[field] || 'N/A').trim();
+      if (!groups[val]) groups[val] = [];
+      groups[val].push(el);
+      el.remove(); // temporarily detach
+    });
+
+    // Sort: duplicate groups first, then alphabetically
+    const sorted = Object.entries(groups).sort(([a], [b]) => {
+      const aD = dups.has(a) ? 0 : 1;
+      const bD = dups.has(b) ? 0 : 1;
+      return aD - bD || a.localeCompare(b);
+    });
+
+    // Re-insert with group header dividers
+    sorted.forEach(([val, cols]) => {
+      const isDup = dups.has(val);
+
+      // Group header row
+      const headerCol = document.createElement('div');
+      headerCol.className = 'col-12 group-header-col';
+      const icon      = field === 'ip' ? 'bi-diagram-2' : 'bi-upc-scan';
+      const badgeHTML = isDup
+        ? `<span class="badge ms-2" style="
+             background: ${field === 'ip' ? 'rgba(56,189,248,0.12)' : 'rgba(245,158,11,0.12)'};
+             color: ${field === 'ip' ? '#38bdf8' : '#f59e0b'};
+             border: 1px solid ${field === 'ip' ? 'rgba(56,189,248,0.35)' : 'rgba(245,158,11,0.35)'};
+             font-size: 11px;">
+             <i class="bi bi-exclamation-circle me-1"></i>${cols.length} machines — DUPLICATE
+           </span>`
+        : `<span class="badge bg-secondary ms-2" style="font-size:11px; opacity:0.6;">${cols.length} machine${cols.length > 1 ? 's' : ''}</span>`;
+
+      headerCol.innerHTML = `
+        <div class="d-flex align-items-center gap-2 py-2 mt-2"
+             style="border-bottom: 1px solid ${isDup ? (field === 'ip' ? 'rgba(56,189,248,0.3)' : 'rgba(245,158,11,0.3)') : 'rgba(255,255,255,0.08)'};">
+          <i class="bi ${icon}" style="font-size:14px; color:${isDup ? (field === 'ip' ? '#38bdf8' : '#f59e0b') : '#6c757d'}"></i>
+          <span class="fw-semibold small" style="color:${isDup ? (field === 'ip' ? '#38bdf8' : '#f59e0b') : '#6c757d'}">
+            ${field === 'ip' ? 'IP:' : 'Serial:'} ${val}
+          </span>
+          ${badgeHTML}
+          <span class="flex-fill ms-2" style="border-bottom:1px solid rgba(255,255,255,0.06);"></span>
+        </div>`;
+
+      cardView.appendChild(headerCol);
+
+      // Insert cards under this header
+      cols.forEach(col => {
+        const card = col.querySelector('.node-card');
+        if (isDup) {
+          // Highlight duplicate cards - blue for IP, amber for serial
+          card.style.borderColor = field === 'ip' ? 'rgba(56,189,248,0.55)' : 'rgba(245,158,11,0.55)';
+          card.style.boxShadow   = field === 'ip'
+            ? '0 0 0 1px rgba(56,189,248,0.2)'
+            : '0 0 0 1px rgba(245,158,11,0.2)';
+
+          // Highlight the duplicate field value inside the card
+          const valueEl = field === 'ip'
+            ? col.querySelector('.ip-value')
+            : col.querySelector('.serial-value');
+          if (valueEl) {
+            valueEl.classList.add(field === 'ip' ? 'text-danger' : 'text-warning');
+            valueEl.classList.remove('text-info');
+            // Add small duplicate indicator
+            if (!valueEl.querySelector('.dup-inline-badge')) {
+              const badge = document.createElement('span');
+              badge.className  = 'dup-inline-badge badge ms-1';
+              badge.style.fontSize   = '10px';
+              badge.style.background = field === 'ip' ? 'rgba(56,189,248,0.15)' : 'rgba(245,158,11,0.15)';
+              badge.style.color      = field === 'ip' ? '#38bdf8' : '#f59e0b';
+              badge.style.border     = `1px solid ${field === 'ip' ? 'rgba(56,189,248,0.4)' : 'rgba(245,158,11,0.4)'}`;
+              badge.innerHTML = '<i class="bi bi-exclamation-circle"></i> dup';
+              valueEl.appendChild(badge);
+            }
+          }
+        }
+        cardView.appendChild(col);
+      });
+    });
+
+    // Also apply highlights in table view if active
+    if (isTableView) applyTableGroupHighlight(field);
+  }
+
+  /**
+   * Highlight duplicate rows in table view.
+   */
+  function applyTableGroupHighlight(field) {
+    const dups = getDuplicateValues(field);
+
+    // Clear previous table highlights
+    document.querySelectorAll('.machine-table-row').forEach(row => {
+      row.style.background = '';
+      const ipCell     = row.querySelector('.table-ip-cell');
+      const serialCell = row.querySelector('.table-serial-cell');
+      if (ipCell)     { ipCell.classList.remove('text-danger'); ipCell.classList.add('text-info'); }
+      if (serialCell) { serialCell.classList.remove('text-warning'); serialCell.classList.add('text-info'); }
+      row.querySelectorAll('.dup-table-badge').forEach(b => b.remove());
+    });
+
+    if (!dups.size) return;
+
+    document.querySelectorAll('.machine-table-row').forEach(row => {
+      const val = (row.dataset[field] || '').trim();
+      if (!dups.has(val)) return;
+
+      // Highlight row background subtly
+      row.style.background = field === 'ip'
+        ? 'rgba(56,189,248,0.06)'
+        : 'rgba(245,158,11,0.06)';
+
+      // Highlight the specific cell
+      const cell = field === 'ip'
+        ? row.querySelector('.table-ip-cell')
+        : row.querySelector('.table-serial-cell');
+
+      if (cell) {
+        cell.classList.remove('text-info');
+        cell.classList.add(field === 'ip' ? 'text-danger' : 'text-warning');
+
+        const badge = document.createElement('span');
+        badge.className      = 'dup-table-badge badge ms-1';
+        badge.style.fontSize   = '10px';
+        badge.style.background = field === 'ip' ? 'rgba(56,189,248,0.15)' : 'rgba(245,158,11,0.15)';
+        badge.style.color      = field === 'ip' ? '#38bdf8' : '#f59e0b';
+        badge.style.border     = `1px solid ${field === 'ip' ? 'rgba(56,189,248,0.4)' : 'rgba(245,158,11,0.4)'}`;
+        badge.innerHTML = 'dup';
+        cell.appendChild(badge);
+      }
+    });
+  }
+
+  /**
+   * Remove all grouping DOM changes without changing activeGroup state.
+   * Used internally before re-grouping.
+   */
+  function _clearGroupingDOM() {
+    // Remove group header dividers
+    document.querySelectorAll('.group-header-col').forEach(el => el.remove());
+
+    // Restore card styles
+    document.querySelectorAll('.machine-card-col').forEach(col => {
+      const card = col.querySelector('.node-card');
+      if (card) {
+        card.style.borderColor = '';
+        card.style.boxShadow   = '';
+      }
+      // Restore IP value color
+      const ipVal = col.querySelector('.ip-value');
+      if (ipVal) {
+        ipVal.classList.remove('text-danger');
+        ipVal.classList.add('text-info');
+        ipVal.querySelectorAll('.dup-inline-badge').forEach(b => b.remove());
+      }
+      // Restore serial value color
+      const serialVal = col.querySelector('.serial-value');
+      if (serialVal) {
+        serialVal.classList.remove('text-warning');
+        serialVal.classList.add('text-info');
+        serialVal.querySelectorAll('.dup-inline-badge').forEach(b => b.remove());
+      }
+      // Re-append to cardView in original order (they were detached and re-inserted)
+      // (already in cardView from groupByField logic, just need to ensure order)
+    });
+
+    // Restore table row styles
+    document.querySelectorAll('.machine-table-row').forEach(row => {
+      row.style.background = '';
+      const ipCell     = row.querySelector('.table-ip-cell');
+      const serialCell = row.querySelector('.table-serial-cell');
+      if (ipCell)     { ipCell.classList.remove('text-danger');  ipCell.classList.add('text-info'); }
+      if (serialCell) { serialCell.classList.remove('text-warning'); serialCell.classList.add('text-info'); }
+      row.querySelectorAll('.dup-table-badge').forEach(b => b.remove());
+    });
+
+    // Hide banner
+    document.getElementById('groupBanner').style.display = 'none';
+  }
+
+  /**
+   * Full public clear — resets state and DOM,
+   * then re-appends cards in original document order.
+   */
+  function clearGrouping() {
+    activeGroup = null;
+    _setGroupBtnActive(null);
+    _clearGroupingDOM();
+
+    // Re-append all card cols to cardView in their original DOM order
+    // (they get detached & reinserted during grouping, so re-sort by hostname or just re-append)
+    const cardView = document.getElementById('cardView');
+    const allCols  = [...document.querySelectorAll('.machine-card-col')];
+    allCols.forEach(col => cardView.appendChild(col));
+  }
+
+  /**
+   * Toggle active styling on the two group buttons.
+   */
+  function _setGroupBtnActive(field) {
+    const ipBtn     = document.getElementById('groupIpBtn');
+    const serialBtn = document.getElementById('groupSerialBtn');
+
+    // Reset both
+    ipBtn.classList.remove('btn-warning');
+    ipBtn.classList.add('btn-outline-warning');
+    serialBtn.classList.remove('btn-warning');
+    serialBtn.classList.add('btn-outline-warning');
+
+    if (field === 'ip') {
+      ipBtn.classList.remove('btn-outline-warning');
+      ipBtn.classList.add('btn-warning');
+    } else if (field === 'serial') {
+      serialBtn.classList.remove('btn-outline-warning');
+      serialBtn.classList.add('btn-warning');
     }
   }
 </script>

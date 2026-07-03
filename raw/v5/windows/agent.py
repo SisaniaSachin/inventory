@@ -1,3 +1,4 @@
+#agent.py
 import socket
 import platform
 import os
@@ -11,8 +12,8 @@ import subprocess
 import winreg
 
 # ================= CONFIG =================
-SERVER_URL      = "http://192.168.4.56:3000/agent/report"
-VERSION_URL     = "http://192.168.4.56:3000/agent/version"
+SERVER_URL      = "http://10.20.0.206:3000/agent/report"
+VERSION_URL     = "http://10.20.0.206:3000/agent/version"
 DEFAULT_SLEEP_TIME = 60
 current_sleep_time = DEFAULT_SLEEP_TIME
 running = True
@@ -194,7 +195,7 @@ def get_gpu_info():
                 "driver_version": (gpu.DriverVersion or '').strip(),
                 "ram_mb":       round(int(gpu.AdapterRAM or 0) / (1024**2)),
                 "resolution":   f"{gpu.CurrentHorizontalResolution or 0}x{gpu.CurrentVerticalResolution or 0}",
-                "status":       (gpu.Status or '').strip()
+                "status":       (gpu.Status or '').strip()"
             })
     except Exception as e:
         logging.warning(f"[GPU] Failed: {e}")

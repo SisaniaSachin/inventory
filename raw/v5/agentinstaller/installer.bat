@@ -2,7 +2,7 @@
 SETLOCAL ENABLEDELAYEDEXPANSION
 
 REM ================= CONFIG =================
-SET SERVER=http://192.168.4.56:3000/agent/installer
+SET SERVER=http://10.20.0.206:3000/agent/installer
 SET TARGET_DIR=C:\do_not_touch_system
 SET TASK_NAME=AgentUpdater
 SET LOGFILE=%TARGET_DIR%\install.log

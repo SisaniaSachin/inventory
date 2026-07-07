@@ -30,9 +30,9 @@
   <div class="d-flex flex-column gap-2 align-items-end">
     <!-- Row 1 -->
     <div class="d-flex gap-2">
-      <!-- <button class="btn btn-outline-success" onclick="openReportModal()">
+      <button class="btn btn-outline-success" onclick="openReportModal()">
         <i class="bi bi-file-earmark-bar-graph"></i> Generate Report
-      </button> -->
+      </button>
       <a href="/dashboard/stats" target="_blank" class="btn btn-outline-primary">
   <i class="bi bi-bar-chart-line"></i> Interactive View </a>
       <button id="toggleViewBtn" class="btn btn-outline-info" onclick="toggleView()">
@@ -193,13 +193,15 @@
                 </a>
               </div>
               <button class="node-btn dismiss-btn w-100" onclick="dismissNew(<%= m.id %>, this)">
-                <i class="bi bi-x-circle me-1"></i> Dismiss
+                <i class="bi bi-x-circle me-1"></i> Dismiss As New
               </button>
+              <div class="mt-2">
               <button class="node-btn w-100"
           style="color:#ef4444;border-color:rgba(239,68,68,0.35);"
           onclick="confirmDelete(<%= m.id %>, '<%= m.hostname %>')">
     <i class="bi bi-trash3 me-1"></i> Delete Machine
   </button>
+  </div>
             </div>
 
           </div>
@@ -214,9 +216,9 @@
   ══════════════════════════════════════════ -->
 
   <div id="cardView" class="row g-4">
-    <% machines.forEach(m => {
+    <% machines.forEach(m => { 
       const isSyncedToday = m.last_seen && new Date(m.last_seen).toDateString() === new Date().toDateString();
-      const statusClass = (m.hw_changed || !isSyncedToday) ? 'pulse-warn' : 'pulse-safe';
+      const statusClass = !isSyncedToday ? 'pulse-warn' : 'pulse-safe';
     %>
       <div class="col-xl-4 col-md-6 machine-card-col"
            data-search="<%= (m.hostname+' '+m.ip_address+' '+(m.os||'')).toLowerCase() %>"
@@ -289,6 +291,13 @@
                 <i class="bi bi-cpu"></i> Hardware
               </a>
             </div>
+            <div class="mt-2">
+            <button class="node-btn w-100"
+          style="color:#ef4444;border-color:rgba(239,68,68,0.35);"
+          onclick="confirmDelete(<%= m.id %>, '<%= m.hostname %>')">
+    <i class="bi bi-trash3 me-1"></i> Delete Machine
+  </button>
+  </div>
           </div>
 
         </div>
@@ -322,7 +331,7 @@
         %>
         <% tableRows.forEach(m => {
           const isSyncedToday = m.last_seen && new Date(m.last_seen).toDateString() === new Date().toDateString();
-          const statusClass = (m.hw_changed || !isSyncedToday) ? 'pulse-warn' : 'pulse-safe';
+          const statusClass = !isSyncedToday? 'pulse-warn' : 'pulse-safe';
         %>
           <tr class="machine-table-row <%= m.is_new ? 'row-new-machine' : '' %>"
               data-search="<%= (m.hostname+' '+m.ip_address+' '+(m.os||'')).toLowerCase() %>"
@@ -385,8 +394,8 @@
                  <button class="dismiss-table-btn"
         style="color:#ef4444;border-color:rgba(239,68,68,0.35);"
         onclick="confirmDelete(<%= m.id %>, '<%= m.hostname %>')">
-  <i class="bi bi-trash3 me-1"></i>Delete
-</button>
+        <i class="bi bi-trash3 me-1"></i>Delete M/C
+        </button>
               </div>
             </td>
 
@@ -397,40 +406,6 @@
   </div>
 
 </div><!-- /container -->
-
-<!-- ══════════════════════════════════════════
-     REPORT MODAL
-══════════════════════════════════════════ -->
-<div class="modal-overlay" id="reportModal" onclick="closeReportModal(event)">
-  <div class="report-modal">
-    <div class="report-modal-header">
-      <h6 class="m-0">
-        <i class="bi bi-file-earmark-bar-graph me-2 text-success"></i>Generate Report
-      </h6>
-      <button class="modal-close-btn" onclick="closeReportModal(true)">
-        <i class="bi bi-x-lg"></i>
-      </button>
-    </div>
-    <p class="text-muted small mb-3">Select the platform to generate a software inventory report for:</p>
-    <div class="report-options">
-      <a href="/report/software?platform=linux" target="_blank" class="report-option-btn linux" onclick="closeReportModal(true)">
-        <i class="bi bi-terminal-fill"></i>
-        <span class="opt-label">Linux</span>
-        <span class="opt-sub">Linux machines only</span>
-      </a>
-      <a href="/report/software?platform=windows" target="_blank" class="report-option-btn windows" onclick="closeReportModal(true)">
-        <i class="bi bi-windows"></i>
-        <span class="opt-label">Microsoft</span>
-        <span class="opt-sub">Windows machines only</span>
-      </a>
-      <a href="/report/software?platform=all" target="_blank" class="report-option-btn all" onclick="closeReportModal(true)">
-        <i class="bi bi-globe2"></i>
-        <span class="opt-label">All Platforms</span>
-        <span class="opt-sub">Every machine</span>
-      </a>
-    </div>
-  </div>
-</div>
 
 <!-- ══════════════════════════════════════════
      SCRIPTS
@@ -518,18 +493,6 @@
       }
     } catch(e) {
       console.error('Dismiss failed:', e);
-    }
-  }
-
-  /* ════════════════════════════════════════
-     REPORT MODAL
-  ════════════════════════════════════════ */
-  function openReportModal() {
-    document.getElementById('reportModal').classList.add('active');
-  }
-  function closeReportModal(force) {
-    if (force === true || event?.target === document.getElementById('reportModal')) {
-      document.getElementById('reportModal').classList.remove('active');
     }
   }
 
@@ -819,6 +782,20 @@
       serialBtn.classList.add('btn-warning');
     }
   }
+  async function confirmDelete(id, hostname) {
+  if (!confirm(`Delete ${hostname}? This cannot be undone.`)) return;
+  try {
+    const res = await fetch(`/machine/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    console.log('Delete response:', res.status, data);  // ← add this
+    if (res.ok) location.reload();
+    else alert('Delete failed: ' + data.error);
+  } catch(e) {
+    alert('Network error: ' + e.message);
+  }
+}
 </script>
+
+<%- include('partials/report-modal-partial') %>
 
 <%- include('partials/footer') %>

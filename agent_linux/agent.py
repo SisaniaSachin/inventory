@@ -1,6 +1,8 @@
+#linux_agent.py
 import socket
 import platform
 import os
+import re
 import requests
 import hashlib
 import psutil
@@ -11,8 +13,8 @@ import json
 import gzip
 
 # ================= CONFIG =================
-SERVER_URL = "http://192.168.4.56:3000/agent/report"
-VERSION_URL = "http://192.168.4.56:3000/agent_linux/version"
+SERVER_URL      = "http://10.20.0.206:3000/agent/report"
+VERSION_URL     = "http://10.20.0.206:3000/agent/version"
 DEFAULT_SLEEP_TIME = 60  # fallback (seconds)
 current_sleep_time = DEFAULT_SLEEP_TIME
 running = True
@@ -170,6 +172,344 @@ def get_disk_info():
 
 
 # ================================================================
+#  CPU INFO
+# ================================================================
+
+def get_cpu_info():
+    """
+    Linux equivalent of Win32_Processor. Reads /proc/cpuinfo for the model
+    name and combines it with psutil core/thread/frequency data.
+    """
+    cpus = []
+    try:
+        model_name = ""
+        try:
+            with open("/proc/cpuinfo") as f:
+                for line in f:
+                    if line.lower().startswith(("model name", "hardware", "cpu model")):
+                        model_name = line.split(":", 1)[1].strip()
+                        break
+        except Exception as e:
+            logging.warning(f"[CPU] /proc/cpuinfo read failed: {e}")
+
+        physical_cores = psutil.cpu_count(logical=False) or 0
+        logical_cores  = psutil.cpu_count(logical=True) or 0
+
+        max_speed_mhz = None
+        try:
+            freq = psutil.cpu_freq()
+            if freq and freq.max:
+                max_speed_mhz = round(freq.max)
+        except Exception:
+            pass
+
+        manufacturer = "Unknown"
+        lname = model_name.lower()
+        if "intel" in lname:
+            manufacturer = "Intel"
+        elif "amd" in lname:
+            manufacturer = "AMD"
+        elif "arm" in lname or "aarch64" in platform.machine().lower():
+            manufacturer = "ARM"
+
+        cpus.append({
+            "name":          model_name or "Unknown",
+            "cores":         physical_cores,
+            "threads":       logical_cores,
+            "max_speed_mhz": max_speed_mhz,
+            "socket":        "N/A",
+            "manufacturer":  manufacturer
+        })
+        logging.info(f"[CPU] Found CPU: {model_name or 'Unknown'} ({physical_cores}c/{logical_cores}t)")
+    except Exception as e:
+        logging.warning(f"[CPU] Failed: {e}")
+    return cpus
+
+
+# ================================================================
+#  NETWORK INFO
+# ================================================================
+
+def get_network_info():
+    interfaces = []
+    try:
+        addrs = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+
+        for iface_name, addr_list in addrs.items():
+            if iface_name.lower() in ("lo", "loopback"):
+                continue
+
+            mac  = None
+            ipv4 = None
+            ipv6 = None
+
+            for addr in addr_list:
+                if addr.family == psutil.AF_LINK:
+                    mac = addr.address
+                elif addr.family == socket.AF_INET:
+                    ipv4 = addr.address
+                elif addr.family == socket.AF_INET6:
+                    ipv6 = addr.address
+
+            # Skip if no valid MAC
+            if not mac or mac == "00:00:00:00:00:00":
+                continue
+
+            is_up = stats[iface_name].isup if iface_name in stats else False
+
+            interfaces.append({
+                "name":  iface_name,
+                "mac":   mac,
+                "ipv4":  ipv4,
+                "ipv6":  ipv6,
+                "is_up": is_up
+            })
+
+        logging.info(f"[NET] Found {len(interfaces)} interface(s)")
+    except Exception as e:
+        logging.warning(f"[NET] Failed: {e}")
+    return interfaces
+
+
+# ================================================================
+#  GPU INFO
+# ================================================================
+
+def get_gpu_info():
+    """
+    Linux equivalent of Win32_VideoController, parsed from `lspci`.
+    Driver version / VRAM / resolution aren't reliably exposed without
+    vendor-specific tools (nvidia-smi, etc.), so those fields best-effort.
+    """
+    gpus = []
+    try:
+        result = subprocess.run(
+            ["lspci", "-mm"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=10
+        )
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                if "VGA" in line or "3D controller" in line or "Display controller" in line:
+                    fields = re.findall(r'"([^"]*)"', line)
+                    # lspci -mm quoted fields are typically:
+                    # slot, class, vendor, device, [subvendor, subdevice, revision]
+                    name = fields[3] if len(fields) >= 4 else (fields[-1] if fields else line.strip())
+                    gpus.append({
+                        "name":           name,
+                        "driver_version": "Unknown",
+                        "ram_mb":         0,
+                        "resolution":     "Unknown",
+                        "status":         "OK"
+                    })
+
+        # Best-effort NVIDIA enrichment if nvidia-smi is present
+        try:
+            nv = subprocess.run(
+                ["nvidia-smi", "--query-gpu=name,driver_version,memory.total",
+                 "--format=csv,noheader,nounits"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                universal_newlines=True, timeout=10
+            )
+            if nv.returncode == 0:
+                for line in nv.stdout.strip().splitlines():
+                    parts = [p.strip() for p in line.split(",")]
+                    if len(parts) >= 3:
+                        nv_name, drv, mem = parts[0], parts[1], parts[2]
+                        for g in gpus:
+                            if nv_name.lower() in g["name"].lower() or g["name"].lower() in nv_name.lower():
+                                g["driver_version"] = drv
+                                try:
+                                    g["ram_mb"] = int(float(mem))
+                                except Exception:
+                                    pass
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            logging.warning(f"[GPU] nvidia-smi enrichment failed: {e}")
+
+        logging.info(f"[GPU] Found {len(gpus)} GPU(s)")
+    except FileNotFoundError:
+        logging.warning("[GPU] lspci not found")
+    except Exception as e:
+        logging.warning(f"[GPU] Failed: {e}")
+    return gpus
+
+
+# ================================================================
+#  ALL DISKS WITH PARTITIONS
+# ================================================================
+
+def get_all_disks():
+    """
+    Linux equivalent of Win32_DiskDrive + Win32_DiskPartition, using lsblk's
+    JSON output to walk physical disks -> partitions -> mountpoints.
+    """
+    disks = []
+    try:
+        result = subprocess.run(
+            ["lsblk", "-J", "-b", "-o", "NAME,TYPE,MODEL,SERIAL,SIZE,MOUNTPOINT,FSTYPE,LABEL"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=15
+        )
+        if result.returncode == 0:
+            data = json.loads(result.stdout or "{}")
+            for dev in data.get("blockdevices", []):
+                if dev.get("type") != "disk":
+                    continue
+
+                disk_entry = {
+                    "model":      (dev.get("model") or "Unknown").strip(),
+                    "serial":     (dev.get("serial") or "Unknown").strip(),
+                    "size_gb":    round(int(dev.get("size") or 0) / (1024**3)),
+                    "partitions": []
+                }
+
+                for child in (dev.get("children") or []):
+                    part = {
+                        "letter":   "/dev/" + child.get("name", ""),
+                        "label":    child.get("label") or "",
+                        "fs":       child.get("fstype") or "",
+                        "total_gb": round(int(child.get("size") or 0) / (1024**3)),
+                        "used_gb":  0,
+                        "free_gb":  0,
+                        "percent":  0
+                    }
+                    mountpoint = child.get("mountpoint")
+                    if mountpoint:
+                        try:
+                            usage = psutil.disk_usage(mountpoint)
+                            part["used_gb"] = round(usage.used / (1024**3))
+                            part["free_gb"] = round(usage.free / (1024**3))
+                            part["percent"] = usage.percent
+                        except Exception:
+                            pass
+                    disk_entry["partitions"].append(part)
+
+                disks.append(disk_entry)
+
+        logging.info(f"[DISK] Found {len(disks)} physical disk(s)")
+    except FileNotFoundError:
+        logging.warning("[DISK] lsblk not found")
+    except Exception as e:
+        logging.warning(f"[DISK] Failed: {e}")
+    return disks
+
+
+# ================================================================
+#  DISK ENCRYPTION STATUS (BitLocker equivalent -> LUKS)
+# ================================================================
+
+def get_encryption_info():
+    """
+    Linux equivalent of BitLocker status. Walks lsblk looking for
+    crypto_LUKS filesystem types and reports whether the mapped device
+    is currently unlocked (active) via cryptsetup.
+    Expected values mirror the Windows status strings for consistency:
+      "Unprotected (Off)"
+      "Protected (On / Encrypted)"
+      "Protected (On / Encrypted, Unlocked)"
+    """
+    encryption_info = {}
+    try:
+        result = subprocess.run(
+            ["lsblk", "-J", "-o", "NAME,TYPE,FSTYPE,MOUNTPOINT"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=15
+        )
+        if result.returncode == 0:
+            data = json.loads(result.stdout or "{}")
+
+            def walk(devices):
+                for dev in devices:
+                    name       = dev.get("name")
+                    fstype     = (dev.get("fstype") or "").lower()
+                    mountpoint = dev.get("mountpoint")
+
+                    if fstype == "crypto_luks":
+                        status = "Protected (On / Encrypted)"
+                        try:
+                            status_result = subprocess.run(
+                                ["cryptsetup", "status", name],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                universal_newlines=True, timeout=5
+                            )
+                            if status_result.returncode == 0 and "is active" in status_result.stdout.lower():
+                                status = "Protected (On / Encrypted, Unlocked)"
+                        except FileNotFoundError:
+                            pass
+                        except Exception:
+                            pass
+                        encryption_info["/dev/" + name] = status
+                    elif mountpoint:
+                        encryption_info[mountpoint] = "Unprotected (Off)"
+
+                    if dev.get("children"):
+                        walk(dev["children"])
+
+            walk(data.get("blockdevices", []))
+
+        logging.info(f"[ENCRYPTION] Found {len(encryption_info)} entries")
+    except FileNotFoundError:
+        logging.warning("[ENCRYPTION] lsblk not found")
+    except Exception as e:
+        logging.warning(f"[ENCRYPTION] Failed: {e}")
+    return encryption_info
+
+
+# ================================================================
+#  LOGGED IN USERS
+# ================================================================
+
+def get_logged_in_users():
+    """
+    Linux equivalent of the Windows whoami/query-user logic. Uses
+    psutil.users() (backed by utmp) supplemented by `who` for anything
+    psutil might miss.
+    """
+    users = []
+    hostname = socket.gethostname().upper()
+
+    try:
+        for u in psutil.users():
+            users.append({
+                "username": u.name,
+                "domain":   hostname,
+                "type":     "local"
+            })
+        logging.info(f"[USERS] psutil found {len(users)} session(s)")
+    except Exception as e:
+        logging.warning(f"[USERS] psutil.users failed: {e}")
+
+    try:
+        result = subprocess.run(
+            ["who"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=5
+        )
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                parts = line.split()
+                if not parts:
+                    continue
+                uname = parts[0]
+                if not any(u["username"] == uname for u in users):
+                    users.append({
+                        "username": uname,
+                        "domain":   hostname,
+                        "type":     "local"
+                    })
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        logging.warning(f"[USERS] who failed: {e}")
+
+    logging.info(f"[USERS] Final: {users}")
+    return users
+
+
+# ================================================================
 #  RPM-BASED SOFTWARE COLLECTION (RHEL / CentOS / Rocky / Fedora)
 # ================================================================
 
@@ -213,7 +553,6 @@ def get_dnf_history_packages():
         logging.warning("dnf history list failed: {}".format(e))
         return []
 
-    import re
     transaction_ids = []
     for line in result.stdout.splitlines():
         # Lines look like: "    12 | ... | Install | ..."
@@ -289,7 +628,7 @@ def get_rpm_userinstalled_packages():
     """
     Queries the RPM database directly for all installed packages,
     then filters to non-system packages by vendor string.
-    This works on RHEL 7/8/9, CentOS, Rocky, Fedora  anything with rpm.
+    This works on RHEL 7/8/9, CentOS, Rocky, Fedora  anything with rpm.
 
     Used as a fallback or supplement to dnf history.
     """
@@ -349,7 +688,6 @@ def get_yum_history_packages():
     Parses `yum history list` and `yum history info <id>`.
     """
     packages = {}
-    import re
 
     try:
         result = subprocess.run(
@@ -405,7 +743,7 @@ def get_yum_history_packages():
 
 
 # ================================================================
-#  DEB-BASED SOFTWARE COLLECTION (Ubuntu / Debian)  kept intact
+#  DEB-BASED SOFTWARE COLLECTION (Ubuntu / Debian)  kept intact
 # ================================================================
 
 SYSTEM_PKG_PREFIXES = (
@@ -422,15 +760,14 @@ SYSTEM_SNAPS = {
 
 
 def get_apt_history_packages():
-    import glob, re
+    import glob
     installed = {}
     removed = set()
     log_files = sorted(glob.glob("/var/log/apt/history.log*"))
     for log_path in log_files:
         try:
             if log_path.endswith(".gz"):
-                import gzip as _gzip
-                opener = lambda p: _gzip.open(p, "rt", errors="replace")
+                opener = lambda p: gzip.open(p, "rt", errors="replace")
             else:
                 opener = lambda p: open(p, "r", errors="replace")
             with opener(log_path) as f:
@@ -464,14 +801,13 @@ def get_apt_history_packages():
 
 
 def get_dpkg_manual_packages():
-    import glob, re
+    import glob
     dpkg_installed = {}
     log_files = sorted(glob.glob("/var/log/dpkg.log*"))
     for log_path in log_files:
         try:
             if log_path.endswith(".gz"):
-                import gzip as _gzip
-                f = _gzip.open(log_path, "rt", errors="replace")
+                f = gzip.open(log_path, "rt", errors="replace")
             else:
                 f = open(log_path, "r", errors="replace")
             with f:
@@ -561,9 +897,9 @@ def get_installed_software():
     Automatically dispatches to the right package manager based on distro.
 
     RPM (RHEL/CentOS/Rocky/Fedora):
-      1. dnf history   explicit user installs (RHEL 8+)
-      2. yum history   explicit user installs (RHEL 7 fallback)
-      3. rpm -qa       third-party vendor packages (supplement)
+      1. dnf history   explicit user installs (RHEL 8+)
+      2. yum history   explicit user installs (RHEL 7 fallback)
+      3. rpm -qa       third-party vendor packages (supplement)
       4. Flatpak apps
       5. Snap apps (if snapd is installed)
 
@@ -590,7 +926,7 @@ def get_installed_software():
 
         # Always supplement with rpm vendor filter (catches .rpm files installed manually)
         rpm_pkgs = get_rpm_userinstalled_packages()
-        # Merge  avoid duplicates with what we already have
+        # Merge  avoid duplicates with what we already have
         existing_names = {p["name"].lower() for p in packages}
         for pkg in rpm_pkgs:
             if pkg["name"].lower() not in existing_names:
@@ -715,9 +1051,15 @@ def send_report():
     full_os_info = "{} ({})".format(os_name, get_os_arch())[:100]
     print("OS string: '{}' ({} chars)".format(full_os_info, len(full_os_info)))
 
-    ram, disk = get_hw_info()
-    disk_info = get_disk_info()
-    bios_serial = get_bios_serial()
+    ram, disk       = get_hw_info()
+    disk_info       = get_disk_info()
+    bios_serial     = get_bios_serial()
+    cpu_info        = get_cpu_info()
+    network_info    = get_network_info()
+    gpu_info        = get_gpu_info()
+    all_disks       = get_all_disks()
+    encryption_info = get_encryption_info()
+    logged_users    = get_logged_in_users()
 
     software_list = get_installed_software()
     if not isinstance(software_list, list):
@@ -739,17 +1081,24 @@ def send_report():
             sw["publisher"] = sw["publisher"][:50]
 
     payload = {
-        "hostname": hostname,
-        "ip": ip,
-        "os": full_os_info,
-        "ram": ram,
-        "disk": disk,
-        "disk_serial": bios_serial,
-        "c_used_gb": disk_info["root"]["used_gb"],
-        "c_total_gb": disk_info["root"]["total_gb"],
-        "d_used_gb": disk_info["extra"]["used_gb"],
-        "d_total_gb": disk_info["extra"]["total_gb"],
-        "software": software_list
+        "machine_uuid":    hostname,
+        "hostname":        hostname,
+        "ip":              ip,
+        "os":              full_os_info,
+        "ram":             ram,
+        "disk":            disk,
+        "disk_serial":     bios_serial,
+        "c_used_gb":       disk_info["root"]["used_gb"],
+        "c_total_gb":      disk_info["root"]["total_gb"],
+        "d_used_gb":       disk_info["extra"]["used_gb"],
+        "d_total_gb":      disk_info["extra"]["total_gb"],
+        "software":        software_list,
+        "logged_in_users": logged_users,
+        "network_info":    network_info,
+        "all_disks":       all_disks,
+        "cpu_info":        cpu_info,
+        "gpu_info":        gpu_info,
+        "bitlocker_info":  encryption_info
     }
 
     try:

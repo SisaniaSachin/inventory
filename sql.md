@@ -115,3 +115,12 @@ CREATE TABLE fav_list_members (
 ALTER TABLE machines
   ADD COLUMN bitlocker_info JSON NULL
   AFTER gpu_info;
+
+
+  ALTER TABLE hardware_history
+  ADD COLUMN cpu_info        JSON NULL AFTER disk_serial,
+  ADD COLUMN gpu_info        JSON NULL AFTER cpu_info,
+  ADD COLUMN network_info    JSON NULL AFTER gpu_info,
+  ADD COLUMN all_disks       JSON NULL AFTER network_info,
+  ADD COLUMN bitlocker_info  JSON NULL AFTER all_disks;
+ 

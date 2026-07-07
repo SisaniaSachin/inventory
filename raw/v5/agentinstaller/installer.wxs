@@ -7,7 +7,7 @@
     Name="Agent Installer"
     Language="1033"
     Version="1.0.0"
-    Manufacturer="Interra Systems Pvt Ltd"
+    Manufacturer="ThePSI"
     UpgradeCode="e66cd096-5a45-41d2-b48d-9fdfbac1ecfd">
 
     <Package

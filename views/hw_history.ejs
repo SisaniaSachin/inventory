@@ -1,3 +1,4 @@
+<!-- hw_histor.ejs -->
 <%- include('partials/header') %>
 
 <div class="container mt-4 pb-5">
@@ -8,9 +9,7 @@
             <h3 class="text-white mb-0">Hardware Details</h3>
             <span class="text-info font-monospace small"><%= machine.hostname %> // NODE_HARDWARE</span>
         </div>
-        <a href="/" class="node-btn px-4" style="width: auto;">
-            <i class="bi bi-arrow-left"></i> DASHBOARD
-        </a>
+        
     </div>
 
     <!-- ── Top Summary Bar ── -->
@@ -288,18 +287,65 @@
             </div>
         </div>
     <% } else { %>
-        <div class="table-responsive">
-            <table class="table table-dark custom-history-table">
-                <thead>
-                    <tr>
-                        <th>TIMESTAMP</th>
-                        <th>HARDWARE</th>
-                        <th>PREVIOUS STATE</th>
-                        <th>NEW STATE</th>
-                        <th class="text-center">DELTA</th>
-                    </tr>
-                </thead>
-                <tbody>
+   <div class="table-responsive">
+    <table class="table table-dark custom-history-table">
+        <thead>
+            <tr>
+                <th>TIMESTAMP</th>
+                <th>HARDWARE</th>
+                <th>PREVIOUS STATE</th>
+                <th>NEW STATE</th>
+                <th class="text-center">DELTA</th>
+            </tr>
+        </thead>
+        <tbody>
+<% history.forEach(function(log) { %>
+    <%
+        const badgeMap = {
+            RAM: 'hw-ram', CPU: 'hw-ram', GPU: 'hw-ram',
+            NETWORK: 'hw-disk', STORAGE: 'hw-disk'
+        };
+        const badgeClass = badgeMap[log.type] || 'hw-ram';
+
+        const fmtCpu = (v) => (!v || !v.length) ? '—' : v.join('<br>');
+        const fmtGpu = (v) => (!v || !v.length) ? '—' : v.join('<br>');
+
+        const fmtNetwork = (v) => {
+            if (!v || !v.length) return '—';
+            return v.map(n => `${n.name} — ${n.mac}`).join('<br>');
+        };
+
+        const fmtStorage = (v) => {
+            if (!v || !v.length) return '—';
+            return v.map(d => {
+                const drives = (d.drives || [])
+                    .map(dr => `${dr.letter} ${dr.status}`)
+                    .join(', ');
+                return `${d.model} (S/N: ${d.serial})${drives ? '<br><span class="small text-white-50">' + drives + '</span>' : ''}`;
+            }).join('<hr class="my-1">');
+        };
+
+        const fmt = (type, v) => {
+            if (v === null || v === undefined || v === '') return '—';
+            if (type === 'CPU') return fmtCpu(v);
+            if (type === 'GPU') return fmtGpu(v);
+            if (type === 'NETWORK') return fmtNetwork(v);
+            if (type === 'STORAGE') return fmtStorage(v);
+            return v; // RAM stays plain
+        };
+    %>
+    <tr>
+        <td class="align-middle font-monospace small text-white"><%= log.change_date.toLocaleString() %></td>
+        <td class="align-middle"><span class="badge-hw <%= badgeClass %>"><%= log.type %></span></td>
+        <td class="align-middle text-white"><%- fmt(log.type, log.old_value) %></td>
+        <td class="align-middle text-white fw-bold"><%- fmt(log.type, log.new_value) %></td>
+        <td class="align-middle text-center">
+            <span class="delta-indicator increase"><i class="bi bi-arrow-up-right-circle-fill"></i> MODIFIED</span>
+        </td>
+    </tr>
+<% }) %>
+</tbody>
+                <!-- <tbody>
                     <% history.forEach(function(log) { %>
                         <% if (log.old_ram !== log.new_ram) { %>
                             <tr>
@@ -324,11 +370,27 @@
                             </tr>
                         <% } %>
                     <% }) %>
-                </tbody>
+                </tbody> -->
             </table>
         </div>
     <% } %>
+<% if (typeof page !== 'undefined' && (page * limit) < total) { %>
+<div class="d-flex justify-content-center gap-2 mt-3">
 
+    <% if (page > 1) { %>
+        <a href="?page=<%= page - 1 %>" class="btn btn-outline-light">
+            ← Previous
+        </a>
+    <% } %>
+        <a>Page : <%= page  %></a>
+    <% if ((page * limit) < total) { %>
+        <a href="?page=<%= page + 1 %>" class="btn btn-outline-light">
+            Show More →
+        </a>
+    <% } %>
+
+</div>
+<% } %>
 </div>
 
 <style>
@@ -446,5 +508,42 @@
         border: 1px solid rgba(156, 163, 175, 0.35);
     }
 </style>
+<script>
+    function buildHardwareDiffLog(rows) {
+  // rows must be ordered by change_date ASC
+  const log = [];
+  let prev = null;
 
+  for (const row of rows) {
+    if (prev) {
+      const compare = (key, label) => {
+        const oldVal = prev[key];
+        const newVal = row[key];
+        const a = typeof oldVal === 'string' ? oldVal : JSON.stringify(oldVal);
+        const b = typeof newVal === 'string' ? newVal : JSON.stringify(newVal);
+        if (a !== b && (oldVal !== null || newVal !== null)) {
+          log.push({
+            change_date: row.change_date,
+            type: label,
+            old_value: oldVal,
+            new_value: newVal,
+          });
+        }
+      };
+
+      compare('ram', 'RAM');
+      compare('disk', 'DISK');
+      compare('disk_serial', 'SERIAL');
+      compare('cpu_info', 'CPU');
+      compare('gpu_info', 'GPU');
+      compare('network_info', 'NETWORK');
+      compare('all_disks', 'STORAGE');
+      compare('bitlocker_info', 'BITLOCKER');
+    }
+    prev = row;
+  }
+
+  return log.reverse(); // newest first
+}
+</script>
 <%- include('partials/footer') %>

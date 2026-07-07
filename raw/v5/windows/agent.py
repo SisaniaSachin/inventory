@@ -1,4 +1,4 @@
-#agent.py
+#windows agent.py
 import socket
 import platform
 import os

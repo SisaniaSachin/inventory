@@ -9,7 +9,7 @@ TARGET_DIR         = "/opt/system-agent"
 AGENT_SCRIPT       = os.path.join(TARGET_DIR, "agent.py")
 PYTHON_BIN         = os.path.join(TARGET_DIR, "python3")
 LOCAL_VERSION_FILE = os.path.join(TARGET_DIR, "version.txt")
-VERSION_URL        = "http://192.168.4.56:3000/agent_linux/version"
+VERSION_URL        = "http://10.20.0.206:3000/agent_linux/version"
 DEFAULT_SLEEP_TIME = 60
 # ==========================================
 
